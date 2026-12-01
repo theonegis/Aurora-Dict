@@ -90,6 +90,8 @@ struct Desktop {
     dictionary_ready: bool,
     book: Vec<Value>,
     book_generation: u64,
+    book_detail_open: bool,
+    book_opened_by_click: Option<std::time::Instant>,
     selected: Option<i64>,
     edit_id: Option<i64>,
     editing: bool,
@@ -442,6 +444,8 @@ impl Desktop {
             dictionary_ready,
             book: vec![],
             book_generation: 0,
+            book_detail_open: false,
+            book_opened_by_click: None,
             selected: None,
             edit_id: None,
             editing: false,
@@ -712,6 +716,9 @@ impl Desktop {
                         }
                         "delete" => {
                             self.delete_confirm = None;
+                            if self.selected == self.deleting_id {
+                                self.book_detail_open = false;
+                            }
                             if self.edit_id == self.deleting_id {
                                 self.editing = false;
                                 self.dirty = false;
@@ -723,6 +730,7 @@ impl Desktop {
                             if self.file_changes_book {
                                 self.book_generation += 1;
                                 self.book.clear();
+                                self.book_detail_open = false;
                                 self.editing = false;
                                 self.dirty = false;
                                 self.selected = None;
@@ -1023,7 +1031,7 @@ impl Desktop {
             cx.notify();
             return;
         }
-        if self.page == 2 && page != 2 {
+        if self.page == 2 && (page != 2 || self.book_detail_open) {
             self.editing = false;
             self.dirty = false;
         }
@@ -1031,6 +1039,12 @@ impl Desktop {
             self.page_scroll.set_offset(point(px(0.), px(0.)));
         }
         self.page = page;
+        if page == 2 {
+            self.book_detail_open = false;
+            self.book_opened_by_click = None;
+            self.editing = false;
+            self.page_scroll.set_offset(point(px(0.), px(0.)));
+        }
         if page == 0 && self.lookup_needs_refresh && !self.nav.query.is_empty() {
             self.submit_query(self.nav.query.clone(), cx);
         }
@@ -1097,6 +1111,8 @@ impl Desktop {
         }
         self.word.update(cx, |state, cx| state.focus(window, cx));
         self.editing = true;
+        self.book_detail_open = true;
+        self.book_opened_by_click = None;
         self.edit_original = self.draft(cx);
         self.dirty = false;
         self.delete_confirm = None;
@@ -1183,6 +1199,7 @@ impl Desktop {
             self.error = "请先保存或取消当前编辑。".into();
         } else {
             self.delete_confirm = Some(id);
+            self.page_scroll.set_offset(point(px(0.), px(0.)));
         }
         cx.notify();
     }
@@ -1517,7 +1534,9 @@ impl Desktop {
             && self.list_focus.is_focused(window)
             && matches!(key, "delete" | "backspace")
         {
-            self.delete_confirm = self.selected;
+            if let Some(id) = self.selected {
+                self.request_delete(id, cx);
+            }
             cx.notify();
             cx.stop_propagation();
             return;

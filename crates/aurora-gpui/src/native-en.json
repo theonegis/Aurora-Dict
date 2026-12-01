@@ -150,5 +150,7 @@
   "软件": "About",
   "{0} 个单词": "{0} words",
   "软件信息": "About",
-  "字典": "Dictionaries"
+  "字典": "Dictionaries",
+  "← 生词汇总": "← Word list",
+  "确认删除": "Confirm deletion"
 }

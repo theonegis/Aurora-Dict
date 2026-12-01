@@ -483,7 +483,7 @@ fn interrupted_shutdown_recovers_the_exact_markdown_draft(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn vocabulary_columns_stay_inside_the_smallest_window(cx: &mut TestAppContext) {
+fn vocabulary_overview_and_detail_stay_inside_the_smallest_window(cx: &mut TestAppContext) {
     let (_dir, view, cx) = setup(cx);
     wait(&view, cx, "book");
     cx.simulate_resize(size(px(600.), px(500.)));
@@ -497,13 +497,27 @@ fn vocabulary_columns_stay_inside_the_smallest_window(cx: &mut TestAppContext) {
             cx.run_until_parked();
             let root = cx.debug_bounds("aurora-root").unwrap();
             let list = cx.debug_bounds("vocabulary-list").unwrap();
+            assert!(list.left() >= root.left() && list.right() <= root.right());
+            cx.update(|_, cx| assert!(!view.read(cx).book_detail_open));
+            cx.update(|_, cx| {
+                view.update(cx, |this, cx| {
+                    this.book_detail_open = true;
+                    cx.notify();
+                })
+            });
+            cx.run_until_parked();
             let detail = cx.debug_bounds("vocabulary-detail").unwrap();
-            assert!(list.left() >= root.left());
             assert!(
-                detail.right() <= root.right(),
+                detail.left() >= root.left() && detail.right() <= root.right(),
                 "Detail overflows at {scale}: {detail:?}, {root:?}"
             );
-            assert!(list.right() < detail.left(), "Columns overlap at {scale}");
+            cx.update(|_, cx| assert!(view.read(cx).book_detail_open));
+            cx.update(|_, cx| {
+                view.update(cx, |this, cx| {
+                    this.book_detail_open = false;
+                    cx.notify();
+                })
+            });
         }
     }
 }
@@ -630,6 +644,16 @@ fn suggestions_overlay_the_page_without_stretching_the_search_box(cx: &mut TestA
         "Suggestions stretched search: {search:?}"
     );
     assert!(popup.top() >= search.bottom() - px(1.));
+    assert_eq!(
+        popup.left(),
+        search.left(),
+        "Suggestion and search left edges must align"
+    );
+    assert_eq!(
+        popup.right(),
+        search.right(),
+        "Suggestion and search right edges must align"
+    );
 }
 #[gpui::test]
 fn source_drop_inserts_before_target_while_keyboard_moves_by_offset(cx: &mut TestAppContext) {
@@ -972,4 +996,284 @@ fn input_right_click_keeps_copy_and_adds_the_selected_word(cx: &mut TestAppConte
         assert_eq!(view.read(cx).book.len(), 1);
         assert_eq!(view.read(cx).book[0]["word"], "still");
     });
+}
+
+#[gpui::test]
+fn vocabulary_starts_with_overview_and_opens_detail_only_after_card_click(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    wait(&view, cx, "book");
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.book = vec![json!({"id":1,"word":"good","definitionMarkdown":"好的"})];
+            this.selected = Some(1);
+            this.navigate(2, window, cx);
+            this.invalidate("book");
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("vocabulary-list").is_some());
+    assert!(
+        cx.debug_bounds("vocabulary-detail").is_none(),
+        "Opening the book must show only the overview"
+    );
+    let card = cx.debug_bounds("book-entry-0").unwrap();
+    cx.simulate_click(card.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("vocabulary-detail").is_some());
+    cx.update(|_, cx| assert!(view.read(cx).book_detail_open));
+    let back = cx.debug_bounds("book-back").unwrap();
+    cx.simulate_click(back.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("vocabulary-list").is_some());
+    cx.update(|_, cx| assert!(!view.read(cx).book_detail_open));
+}
+
+#[gpui::test]
+fn overview_return_protects_dirty_notes_and_overview_can_confirm_deletion(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    wait(&view, cx, "book");
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.page = 2;
+            let entry = json!({"id":1,"word":"good","definitionMarkdown":"original"});
+            this.book = vec![entry.clone()];
+            this.edit(entry, window, cx);
+            this.definition
+                .update(cx, |s, cx| s.set_value("unsaved", window, cx));
+            this.dirty = true;
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    let back = cx.debug_bounds("book-back").unwrap();
+    cx.simulate_click(back.center(), Modifiers::none());
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            assert!(this.editing && this.book_detail_open && this.dirty);
+            assert_eq!(this.leave_page, Some(2));
+            this.discard_and_leave(window, cx);
+            this.invalidate("book");
+            assert!(!this.book_detail_open && !this.editing);
+            this.request_delete(1, cx);
+        })
+    });
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("book-confirm-delete").is_some(),
+        "Deletion requested from the overview must have a visible confirmation action"
+    );
+}
+
+#[gpui::test]
+fn enlarged_primary_menus_fit_the_header(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    for width in [600., 650., 800.] {
+        cx.simulate_resize(size(px(width), px(700.)));
+        for language in ["zh", "en"] {
+            for scale in [1., 1.2, 2.] {
+                cx.update(|window, cx| {
+                    view.update(cx, |this, cx| {
+                        this.page = 0;
+                        this.prefs.language = language.into();
+                        this.prefs.scale = scale;
+                        configure_theme(&this.prefs, Some(window), cx);
+                        cx.notify();
+                    })
+                });
+                cx.run_until_parked();
+                let nav = cx.debug_bounds("primary-nav").unwrap();
+                let heading = cx.debug_bounds("page-heading").unwrap();
+                let root = cx.debug_bounds("aurora-root").unwrap();
+                assert!(
+                    nav.right() <= root.right(),
+                    "Navigation overflow at {width}/{language}/{scale}: {nav:?}"
+                );
+                assert!(heading.right()<=nav.left(),"Heading and primary menus overlap at {width}/{language}/{scale}: {heading:?} {nav:?}");
+            }
+        }
+    }
+}
+
+#[gpui::test]
+fn model_actions_are_aligned_to_the_right(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.simulate_resize(size(px(650.), px(2400.)));
+    cx.update(|_,cx|view.update(cx,|this,cx|{
+        this.page=3;this.settings_tab=1;this.prefs.model=1;
+        this.llm=json!({"models":[{"modelId":"qwen3-0.6b","installed":false,"partialBytes":0},{"modelId":"qwen3-1.7b","installed":true,"sizeBytes":1833953280u64},{"modelId":"qwen3-4b","installed":false,"partialBytes":1048576}]});cx.notify();
+    }));
+    cx.run_until_parked();
+    for (row_name, actions_name) in [
+        ("model-row-0", "model-actions-0"),
+        ("model-row-1", "model-actions-1"),
+        ("model-row-2", "model-actions-2"),
+    ] {
+        let row = cx.debug_bounds(row_name).unwrap();
+        let actions = cx.debug_bounds(actions_name).unwrap();
+        let root = cx.debug_bounds("aurora-root").unwrap();
+        assert!(
+            row.right() <= root.right(),
+            "Model row outside the window: {row:?}, {root:?}"
+        );
+        assert!(
+            (row.right() - actions.right()).abs() <= px(1.),
+            "Actions must align with the row edge after pixel snapping"
+        );
+        assert!(
+            (row.center().y - actions.center().y).abs() <= px(1.),
+            "Actions must be vertically centered after border/pixel snapping"
+        );
+        assert!(
+            row.size.height <= px(60.),
+            "Model name, state and actions should share one row: {row:?}"
+        );
+    }
+}
+
+#[gpui::test]
+fn double_click_from_overview_still_opens_the_editor_after_the_first_click_navigates(
+    cx: &mut TestAppContext,
+) {
+    let (_dir, view, cx) = setup(cx);
+    wait(&view, cx, "book");
+    cx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.page = 2;
+            this.book = vec![json!({"id":1,"word":"good","definitionMarkdown":"好的"})];
+            this.selected = Some(1);
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    let position = cx.debug_bounds("book-entry-0").unwrap().center();
+    cx.simulate_click(position, Modifiers::none());
+    cx.run_until_parked();
+    cx.simulate_event(MouseDownEvent {
+        position,
+        button: MouseButton::Left,
+        click_count: 2,
+        ..Default::default()
+    });
+    cx.simulate_event(MouseUpEvent {
+        position,
+        button: MouseButton::Left,
+        click_count: 2,
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        assert!(
+            view.read(cx).editing,
+            "Double-click must keep its edit shortcut across overview -> detail navigation"
+        );
+    });
+}
+
+#[gpui::test]
+fn delete_key_after_opening_a_card_keeps_its_confirmation(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    wait(&view, cx, "book");
+    cx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.page = 2;
+            this.book = vec![json!({"id":42,"word":"good","definitionMarkdown":"好的"})];
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    let position = cx.debug_bounds("book-entry-0").unwrap().center();
+    cx.simulate_click(position, Modifiers::none());
+    cx.run_until_parked();
+    cx.simulate_keystrokes("delete");
+    cx.run_until_parked();
+    cx.update(|_, cx| assert_eq!(view.read(cx).delete_confirm, Some(42)));
+    assert!(cx.debug_bounds("book-confirm-delete").is_some());
+}
+
+#[gpui::test]
+fn lower_overview_cards_keep_double_click_after_detail_changes_the_surface(
+    cx: &mut TestAppContext,
+) {
+    let (_dir, view, cx) = setup(cx);
+    wait(&view, cx, "book");
+    cx.simulate_resize(size(px(650.), px(700.)));
+    for index in [6, 10] {
+        cx.update(|_, cx| view.update(cx, |this, cx| {
+            this.page = 2;
+            this.editing = false;
+            this.book_detail_open = false;
+            this.book = (0..12).map(|i| json!({"id":i+1,"word":format!("word-{i}"),"definitionMarkdown":"好的"})).collect();
+            this.page_scroll.set_offset(point(px(0.), px(0.)));
+            cx.notify();
+        }));
+        cx.run_until_parked();
+        let selector = if index == 6 {
+            "book-entry-6"
+        } else {
+            "book-entry-10"
+        };
+        let card = cx.debug_bounds(selector).unwrap();
+        let page = cx.debug_bounds("page-scroll").unwrap();
+        let delta = (page.bottom() - px(48.) - card.center().y).min(px(0.));
+        if delta < px(0.) {
+            cx.update(|_, cx| {
+                view.update(cx, |this, cx| {
+                    this.page_scroll.set_offset(point(px(0.), delta));
+                    cx.notify();
+                })
+            });
+            cx.run_until_parked();
+        }
+        let position = cx.debug_bounds(selector).unwrap().center();
+        assert!(page.contains(&position));
+        cx.simulate_click(position, Modifiers::none());
+        cx.run_until_parked();
+        assert!(
+            position.y > cx.debug_bounds("vocabulary-detail").unwrap().bottom(),
+            "Exercise the surface below the new detail card"
+        );
+        cx.simulate_event(MouseDownEvent {
+            position,
+            button: MouseButton::Left,
+            click_count: 2,
+            ..Default::default()
+        });
+        cx.simulate_event(MouseUpEvent {
+            position,
+            button: MouseButton::Left,
+            click_count: 2,
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert!(
+                view.read(cx).editing,
+                "Lower/scrolled card {index} must still support double-click editing"
+            );
+            assert_eq!(view.read(cx).edit_id, Some(index as i64 + 1));
+        });
+    }
+}
+
+#[gpui::test]
+fn merriam_without_a_key_shows_the_configuration_hint(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.nav.query = "good".into();
+            this.nav.source = 4;
+            this.prefs.api_key.clear();
+            this.prefs.enabled_sources = vec![4];
+            this.request_source(4, cx);
+        })
+    });
+    wait(&view, cx, "lookup-4");
+    cx.update(|_, cx| {
+        let error = &view.read(cx).request_errors["lookup-4"];
+        assert_eq!(error, "请先在设置中填写 Merriam-Webster API Key。");
+        assert!(view.read(cx).nav.result.is_null());
+    });
+    cx.run_until_parked();
 }

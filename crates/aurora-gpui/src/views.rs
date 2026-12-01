@@ -570,9 +570,9 @@ impl Desktop {
                                         },
                                     )
                                     .absolute()
-                                    .top_0()
-                                    .left_0()
-                                    .w_full()
+                                    .top(px(-1.))
+                                    .left(px(-1.))
+                                    .right(px(-1.))
                                     .h(px(
                                         if suggestions_visible {
                                             suggestion_extent
@@ -597,8 +597,10 @@ impl Desktop {
                                     .debug_selector(|| "suggestion-popup".into())
                                     .absolute()
                                     .top_full()
-                                    .left_0()
-                                    .w_full()
+                                    // Absolute offsets are measured inside the search border.
+                                    // Extend both edges by its 1px width to share the outer bounds.
+                                    .left(px(-1.))
+                                    .right(px(-1.))
                                     .v_flex()
                                     .max_h(px(340.))
                                     .overflow_y_scroll()
@@ -655,10 +657,14 @@ impl Desktop {
                             .map(|i| {
                                 Button::new(("source", i))
                                     .xsmall()
-                                    .label(self.text(SOURCE_NAMES[i]))
+                                    .child(
+                                        div()
+                                            .text_size(px(14. * self.prefs.scale))
+                                            .line_height(relative(1.))
+                                            .child(self.text(SOURCE_NAMES[i])),
+                                    )
                                     .flex_1()
                                     .h(px(38.))
-                                    .text_size(px(12. * self.prefs.scale))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .ghost()
                                     .text_color(rgb(if self.prefs.dark {
@@ -1376,6 +1382,13 @@ impl Desktop {
         content.into_any_element()
     }
     fn vocabulary_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if self.book_detail_open || self.editing {
+            return div()
+                .v_flex()
+                .w_full()
+                .child(self.book_detail(window, cx))
+                .into_any_element();
+        }
         let mut page = div().v_flex().gap_4().child(
             div()
                 .h_flex()
@@ -1435,101 +1448,119 @@ impl Desktop {
             .id("vocabulary-list")
             .debug_selector(|| "vocabulary-list".into())
             .track_focus(&self.list_focus)
-            .w(px(
-                ((f32::from(window.bounds().size.width) - 50.) / 3.).max(166.)
-            ))
-            .min_w(px(166.))
-            .children(filtered.iter().enumerate().map(|(i, entry)| {
-                let item = entry.clone();
-                let editing_item = item.clone();
-                let id = item["id"].as_i64();
-                let view_edit = weak.clone();
-                let view_delete = weak.clone();
-                let edit_label = edit_label.clone();
-                let delete_label = delete_label.clone();
+            .w_full()
+            .min_w_0()
+            .child(
                 div()
-                    .id(("book-entry", i))
-                    .v_flex()
-                    .gap_1()
-                    .px(px(9.))
-                    .py(px(11.))
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(if self.selected == id {
-                        Hsla::from(rgb(self.prefs.accent())).alpha(0.28)
-                    } else {
-                        self.edge().alpha(0.06)
-                    })
-                    .bg(if self.selected == id {
-                        self.soft_accent()
-                    } else {
-                        self.surface(0.3)
-                    })
-                    .text_color(rgb(if self.prefs.dark { 0xe6f6f4 } else { 0x173e43 }))
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_size(px(18. * self.prefs.scale))
-                            .child(string(entry, "word")),
-                    )
-                    .child(self.note(string(entry, "phonetic")))
-                    .child(
-                        self.note(aurora_gpui::model::note_preview(&string(
-                            entry,
-                            "definitionMarkdown",
-                        )))
-                        .truncate(),
-                    )
-                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                        if this.book_generation != book_generation {
-                            return;
-                        }
-                        if this.pending.contains("save")
-                            || this.file_changes_book
-                            || this.editing && this.dirty
+                    .grid()
+                    .grid_cols(
+                        if f32::from(window.bounds().size.width) >= 620. && self.prefs.scale <= 1.2
                         {
-                            this.error = "请先保存或取消当前编辑。".into();
-                            cx.notify();
-                            return;
-                        }
-                        this.list_focus.focus(window);
-                        this.selected = id;
-                        this.editing = false;
-                        this.delete_confirm = None;
-                        if event.click_count() == 2 {
-                            this.edit(item.clone(), window, cx);
-                        }
-                        cx.notify();
-                    }))
-                    .context_menu(move |menu, _, _| {
-                        let v = view_edit.clone();
-                        let item = editing_item.clone();
-                        let d = view_delete.clone();
-                        menu.item(PopupMenuItem::new(edit_label.clone()).on_click(
-                            move |_, window, cx| {
-                                let _ = v.update(cx, |this, cx| {
-                                    if this.book_generation == book_generation {
-                                        this.edit(item.clone(), window, cx);
-                                    }
-                                });
-                            },
-                        ))
-                        .item(
-                            PopupMenuItem::new(delete_label.clone()).on_click(move |_, _, cx| {
-                                let _ = d.update(cx, |this, cx| {
-                                    if this.book_generation != book_generation {
-                                        return;
-                                    }
-                                    if let Some(id) = id {
-                                        this.request_delete(id, cx);
-                                    }
+                            2
+                        } else {
+                            1
+                        },
+                    )
+                    .gap_3()
+                    .children(filtered.iter().enumerate().map(|(i, entry)| {
+                        let item = entry.clone();
+                        let editing_item = item.clone();
+                        let id = item["id"].as_i64();
+                        let view_edit = weak.clone();
+                        let view_delete = weak.clone();
+                        let edit_label = edit_label.clone();
+                        let delete_label = delete_label.clone();
+                        div()
+                            .id(("book-entry", i))
+                            .debug_selector(move || format!("book-entry-{i}"))
+                            .min_w_0()
+                            .v_flex()
+                            .gap_1()
+                            .px(px(9.))
+                            .py(px(11.))
+                            .rounded(px(10.))
+                            .border_1()
+                            .border_color(if self.selected == id {
+                                Hsla::from(rgb(self.prefs.accent())).alpha(0.28)
+                            } else {
+                                self.edge().alpha(0.06)
+                            })
+                            .bg(if self.selected == id {
+                                self.soft_accent()
+                            } else {
+                                self.surface(0.3)
+                            })
+                            .text_color(rgb(if self.prefs.dark { 0xe6f6f4 } else { 0x173e43 }))
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_size(px(18. * self.prefs.scale))
+                                    .child(string(entry, "word")),
+                            )
+                            .child(self.note(string(entry, "phonetic")))
+                            .child(
+                                self.note(aurora_gpui::model::note_preview(&string(
+                                    entry,
+                                    "definitionMarkdown",
+                                )))
+                                .truncate(),
+                            )
+                            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                                if this.book_generation != book_generation {
+                                    return;
+                                }
+                                if this.pending.contains("save")
+                                    || this.file_changes_book
+                                    || this.editing && this.dirty
+                                {
+                                    this.error = "请先保存或取消当前编辑。".into();
                                     cx.notify();
-                                });
-                            }),
-                        )
-                    })
-                    .into_any_element()
-            }))
+                                    return;
+                                }
+                                this.list_focus.focus(window);
+                                this.selected = id;
+                                this.book_detail_open = true;
+                                this.book_opened_by_click = Some(std::time::Instant::now());
+                                this.page_scroll.set_offset(point(px(0.), px(0.)));
+                                this.editing = false;
+                                this.delete_confirm = None;
+                                if event.click_count() == 2 {
+                                    this.edit(item.clone(), window, cx);
+                                }
+                                cx.notify();
+                            }))
+                            .context_menu(move |menu, _, _| {
+                                let v = view_edit.clone();
+                                let item = editing_item.clone();
+                                let d = view_delete.clone();
+                                menu.item(PopupMenuItem::new(edit_label.clone()).on_click(
+                                    move |_, window, cx| {
+                                        let _ = v.update(cx, |this, cx| {
+                                            if this.book_generation == book_generation {
+                                                this.edit(item.clone(), window, cx);
+                                            }
+                                        });
+                                    },
+                                ))
+                                .item(
+                                    PopupMenuItem::new(delete_label.clone()).on_click(
+                                        move |_, _, cx| {
+                                            let _ = d.update(cx, |this, cx| {
+                                                if this.book_generation != book_generation {
+                                                    return;
+                                                }
+                                                if let Some(id) = id {
+                                                    this.request_delete(id, cx);
+                                                }
+                                                cx.notify();
+                                            });
+                                        },
+                                    ),
+                                )
+                            })
+                            .into_any_element()
+                    })),
+            )
             .when(filtered.is_empty(), |d| {
                 d.child(self.note(if self.book.is_empty() {
                     "还没有生词，可从查询结果加入，或新建一条。"
@@ -1537,20 +1568,19 @@ impl Desktop {
                     "没有匹配的生词。"
                 }))
             });
-        let detail = self.book_detail(window, cx);
-        page = page.child(
-            div()
-                .h_flex()
-                .items_start()
-                .gap_4()
-                .child(list)
-                .child(div().flex_1().min_w_0().child(detail)),
-        );
+        if let Some(id) = self.delete_confirm {
+            page = page.child(
+                self.card("确认删除")
+                    .child(self.delete_confirmation(id, cx)),
+            );
+        }
+        page = page.child(list);
         page.into_any_element()
     }
     fn book_detail(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let mut card = self
             .card("单词详解")
+            .id("vocabulary-detail")
             .debug_selector(|| "vocabulary-detail".into());
         let entry = self.selected_entry();
         if self.editing {
@@ -1799,61 +1829,64 @@ impl Desktop {
             card = card.child(self.note("内容已保存"));
         }
         if let Some(id) = self.delete_confirm {
-            card = card.child(
-                div()
-                    .v_flex()
-                    .gap_2()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(self.line())
-                    .child(
-                        self.note(
-                            self.format_text(
-                                "确认删除“{0}”及其笔记？",
-                                &[&self
-                                    .book
-                                    .iter()
-                                    .find(|e| e["id"].as_i64() == Some(id))
-                                    .map(|e| string(e, "word"))
-                                    .unwrap_or_default()],
-                            ),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .h_flex()
-                            .flex_wrap()
-                            .gap_2()
-                            .child(
-                                Button::new("confirm-delete")
-                                    .h(px(40.))
-                                    .label(self.text("确认删除"))
-                                    .danger()
-                                    .disabled(self.pending.contains("delete"))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.send(
-                                            "delete",
-                                            "delete_vocabulary_entry",
-                                            json!({"id":id}),
-                                            Duration::ZERO,
-                                            cx,
-                                        )
-                                    })),
-                            )
-                            .child(
-                                Button::new("cancel-delete")
-                                    .h(px(40.))
-                                    .disabled(self.pending.contains("delete"))
-                                    .label(self.text("保留生词"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.delete_confirm = None;
-                                        cx.notify();
-                                    })),
-                            ),
-                    ),
-            );
+            card = card.child(self.delete_confirmation(id, cx));
         }
         card.into_any_element()
+    }
+    fn delete_confirmation(&self, id: i64, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .v_flex()
+            .gap_2()
+            .pt_3()
+            .border_t_1()
+            .border_color(self.line())
+            .child(
+                self.note(
+                    self.format_text(
+                        "确认删除“{0}”及其笔记？",
+                        &[&self
+                            .book
+                            .iter()
+                            .find(|e| e["id"].as_i64() == Some(id))
+                            .map(|e| string(e, "word"))
+                            .unwrap_or_default()],
+                    ),
+                ),
+            )
+            .child(
+                div()
+                    .h_flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        Button::new("confirm-delete")
+                            .debug_selector(|| "book-confirm-delete".into())
+                            .h(px(40.))
+                            .label(self.text("确认删除"))
+                            .danger()
+                            .disabled(self.pending.contains("delete"))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.send(
+                                    "delete",
+                                    "delete_vocabulary_entry",
+                                    json!({"id":id}),
+                                    Duration::ZERO,
+                                    cx,
+                                )
+                            })),
+                    )
+                    .child(
+                        Button::new("cancel-delete")
+                            .h(px(40.))
+                            .disabled(self.pending.contains("delete"))
+                            .label(self.text("保留生词"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.delete_confirm = None;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .into_any_element()
     }
     fn file_buttons(&mut self, cx: &mut Context<Self>) -> AnyElement {
         div()
@@ -2502,6 +2535,8 @@ impl Desktop {
     fn model_settings(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let mut card = self
             .card("本地模型")
+            .w_full()
+            .min_w_0()
             .child(self.note(string(&self.llm, "message")))
             .child(
                 div()
@@ -2538,11 +2573,75 @@ impl Desktop {
                 .as_u64()
                 .or_else(|| state["partialBytes"].as_u64())
                 .unwrap_or(0);
-            card=card.child(div().v_flex().gap_2().py_2().border_t_1().border_color(self.line()).child(div().h_flex().flex_wrap().gap_2().items_center()
-                .child(Button::new(("model",i)).disabled(!installed).label(format!("{}{}",if i==self.prefs.model{"✓ "}else{""},model)).on_click(cx.listener(move|this,_,_,cx|{this.prefs.model=i;this.persist(cx);})))
-                .when(!installed,|d|d.child(Button::new(("download",i)).label(self.text(if downloaded>0{"继续下载"}else{"下载"})).disabled(self.pending.contains("download")).on_click(cx.listener(move|this,_,_,cx|this.send("download","download_llm_model",json!({"modelId":MODELS[i],"downloadSource":this.prefs.download_source}),Duration::ZERO,cx)))))
-                .when(installed,|d|d.child(Button::new(("prepare",i)).label(self.text("加载")).disabled(self.pending.contains("prepare")).on_click(cx.listener(move|this,_,_,cx|this.send("prepare","prepare_llm",json!({"modelId":MODELS[i]}),Duration::ZERO,cx)))).child(Button::new(("remove-model",i)).label(self.text("删除")).on_click(cx.listener(move|this,_,_,cx|this.send("remove-model","delete_llm_model",json!({"modelId":MODELS[i]}),Duration::ZERO,cx))))))
-                .child(self.note(if installed {format!("已安装 · {:.0} MB",state["sizeBytes"].as_u64().unwrap_or(0) as f64/1048576.)}else {format!("已下载 {:.1} MB",downloaded as f64/1048576.)})));
+            let status = if installed {
+                self.format_text(
+                    "已安装 · {0} MB",
+                    &[&format!(
+                        "{:.0}",
+                        state["sizeBytes"].as_u64().unwrap_or(0) as f64 / 1048576.
+                    )],
+                )
+            } else {
+                self.format_text(
+                    "已下载 {0} MB",
+                    &[&format!("{:.1}", downloaded as f64 / 1048576.)],
+                )
+            };
+            let actions = div().id(("model-actions", i)).debug_selector(move || format!("model-actions-{i}")).h_flex().flex_shrink_0().gap_2()
+                .when(!installed, |d| d.child(
+                    Button::new(("download", i)).outline().h(px(32.))
+                        .label(self.text(if downloaded > 0 { "继续下载" } else { "下载" }))
+                        .disabled(self.pending.contains("download"))
+                        .on_click(cx.listener(move |this, _, _, cx| this.send("download", "download_llm_model", json!({"modelId":MODELS[i],"downloadSource":this.prefs.download_source}), Duration::ZERO, cx)))
+                ))
+                .when(installed, |d| d
+                    .child(Button::new(("prepare", i)).outline().h(px(32.)).label(self.text("加载"))
+                        .disabled(self.pending.contains("prepare"))
+                        .on_click(cx.listener(move |this, _, _, cx| this.send("prepare", "prepare_llm", json!({"modelId":MODELS[i]}), Duration::ZERO, cx))))
+                    .child(Button::new(("remove-model", i)).outline().h(px(32.)).label(self.text("删除"))
+                        .on_click(cx.listener(move |this, _, _, cx| this.send("remove-model", "delete_llm_model", json!({"modelId":MODELS[i]}), Duration::ZERO, cx))))
+                );
+            card = card.child(
+                div()
+                    .id(("model-row", i))
+                    .debug_selector(move || format!("model-row-{i}"))
+                    .w_full()
+                    .min_w_0()
+                    .h_flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .py_3()
+                    .border_t_1()
+                    .border_color(self.line())
+                    .child(
+                        div()
+                            .h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_3()
+                            .child(
+                                Button::new(("model", i))
+                                    .ghost()
+                                    .h(px(32.))
+                                    .px_0()
+                                    .disabled(!installed)
+                                    .label(format!(
+                                        "{}{}",
+                                        if i == self.prefs.model { "✓ " } else { "" },
+                                        model
+                                    ))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.prefs.model = i;
+                                        this.persist(cx);
+                                    })),
+                            )
+                            .child(self.note(status)),
+                    )
+                    .child(actions),
+            );
             if !installed && downloaded > 0 {
                 let total = progress["totalBytes"]
                     .as_u64()
@@ -2712,7 +2811,8 @@ impl Render for Desktop {
         let compact = width < 620.
             || self.prefs.scale > 1.2
             || !self.nav.history.is_empty()
-            || self.prefs.language == "en" && width < 800.;
+            || self.page == 2 && (self.book_detail_open || self.editing)
+            || self.prefs.language == "en";
         let page = match self.page {
             1 => self.translation_view(window, cx),
             2 => self.vocabulary_view(window, cx),
@@ -2803,11 +2903,31 @@ impl Render for Desktop {
                                         .h_flex()
                                         .gap_2()
                                         .items_center()
+                                        .debug_selector(|| "page-heading".into())
                                         .child(
                                             div()
                                                 .text_size(px(22. * self.prefs.scale))
                                                 .font_weight(FontWeight::BOLD)
                                                 .child(self.text(titles[self.page])),
+                                        )
+                                        .when(
+                                            self.page == 2
+                                                && (self.book_detail_open || self.editing),
+                                            |d| {
+                                                d.child(
+                                                    Button::new("book-back")
+                                                        .debug_selector(|| "book-back".into())
+                                                        .ghost()
+                                                        .xsmall()
+                                                        .h(px(32.))
+                                                        .label(self.text("← 生词汇总"))
+                                                        .on_click(cx.listener(
+                                                            |this, _, window, cx| {
+                                                                this.navigate(2, window, cx)
+                                                            },
+                                                        )),
+                                                )
+                                            },
                                         )
                                         .when(
                                             self.page == 0 && !self.nav.history.is_empty(),
@@ -2841,6 +2961,7 @@ impl Render for Desktop {
                                         .h_flex()
                                         .gap(px(3.))
                                         .p_1()
+                                        .debug_selector(|| "primary-nav".into())
                                         .rounded(px(14.))
                                         .bg(self.surface(if self.prefs.dark { 0.8 } else { 0.69 }))
                                         .border_1()
@@ -2862,7 +2983,6 @@ impl Render for Desktop {
                                                         .h(px(32.))
                                                         .px(px(if compact { 8. } else { 14. }))
                                                         .rounded(px(9.))
-                                                        .text_size(px(12.))
                                                         .gap(px(8.))
                                                         .font_weight(FontWeight::SEMIBOLD)
                                                         .text_color(rgb(if self.prefs.dark {
@@ -2871,7 +2991,14 @@ impl Render for Desktop {
                                                             0x36565b
                                                         }))
                                                         .when(!compact, |b| {
-                                                            b.label(self.text(title))
+                                                            b.child(
+                                                                div()
+                                                                    .text_size(px(
+                                                                        14. * self.prefs.scale
+                                                                    ))
+                                                                    .line_height(relative(1.))
+                                                                    .child(self.text(title)),
+                                                            )
                                                         })
                                                         .tooltip(self.text(title))
                                                         .icon(
@@ -2965,6 +3092,23 @@ impl Render for Desktop {
                                 .flex_1()
                                 .min_h_0()
                                 .overflow_y_scroll()
+                                .when(self.page == 2 && self.book_detail_open && !self.editing, |d| {
+                                    d.track_focus(&self.list_focus)
+                                })
+                                .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                                    // Navigation replaces the clicked card before the second
+                                    // click. Its old position may be below the new detail card.
+                                    if this.page == 2
+                                        && this.book_detail_open
+                                        && !this.editing
+                                        && event.click_count() == 2
+                                        && this.book_opened_by_click.is_some_and(|time| {
+                                            time.elapsed() < Duration::from_millis(600)
+                                        })
+                                    {
+                                        this.edit(this.selected_entry(), window, cx);
+                                    }
+                                }))
                                 .child(page),
                         ),
                 )
