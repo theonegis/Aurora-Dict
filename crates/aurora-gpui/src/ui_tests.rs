@@ -1,0 +1,975 @@
+//! Headless tests run the real GPUI view and real SQLite service, with isolated data.
+use super::*;
+use core::prelude::v1::test;
+use std::{cell::RefCell, rc::Rc};
+fn setup<'a>(
+    cx: &'a mut TestAppContext,
+) -> (
+    tempfile::TempDir,
+    Entity<Desktop>,
+    &'a mut VisualTestContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().to_owned();
+    let services = AppHandle::new(data.clone(), data.join("missing-resources")).unwrap();
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        configure_theme(&Preferences::default(), None, cx);
+    });
+    let holder = Rc::new(RefCell::new(None));
+    let target = holder.clone();
+    let (_, visual) = cx.add_window_view(move |window, cx| {
+        let view = cx.new(|cx| {
+            Desktop::new(
+                services,
+                Preferences::default(),
+                data.join("prefs.json"),
+                window,
+                cx,
+            )
+        });
+        *target.borrow_mut() = Some(view.clone());
+        Root::new(view, window, cx)
+    });
+    let view = holder.borrow_mut().take().unwrap();
+    (dir, view, visual)
+}
+fn wait(view: &Entity<Desktop>, cx: &mut VisualTestContext, key: &str) {
+    for _ in 0..500 {
+        let pending = cx.update(|window, cx| {
+            view.update(cx, |this, cx| {
+                this.poll(window, cx);
+                this.pending.contains(key)
+            })
+        });
+        if !pending {
+            cx.run_until_parked();
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("Timed out waiting for {key}");
+}
+#[gpui::test]
+fn native_markdown_save_and_delete(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    wait(&view, cx, "book");
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.navigate(2, window, cx);
+            this.edit(Value::Null, window, cx);
+            this.word
+                .update(cx, |s, cx| s.set_value("serendipity", window, cx));
+            this.definition.update(cx, |s, cx| {
+                s.set_value("## 释义\n\n**n.** 意外的幸运", window, cx)
+            });
+            this.examples.update(cx, |s, cx| {
+                s.set_value("- A moment of serendipity.", window, cx)
+            });
+            this.save_entry(cx);
+        })
+    });
+    wait(&view, cx, "save");
+    wait(&view, cx, "book");
+    cx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            assert!(!this.editing);
+            assert!(!this.dirty);
+            assert_eq!(this.book.len(), 1);
+            let id = this.selected.unwrap();
+            assert_eq!(
+                this.selected_entry()["definitionMarkdown"],
+                "## 释义\n\n**n.** 意外的幸运"
+            );
+            this.send(
+                "delete",
+                "delete_vocabulary_entry",
+                json!({"id":id}),
+                Duration::ZERO,
+                cx,
+            );
+        })
+    });
+    wait(&view, cx, "delete");
+    wait(&view, cx, "book");
+    cx.update(|_, cx| view.update(cx, |this, _| assert!(this.book.is_empty())));
+}
+#[gpui::test]
+fn stale_lookup_reply_is_ignored(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.latest.insert("lookup".into(), 900);
+            this.tx
+                .send(("lookup".into(), 900, Ok(json!({"word":"new"}))))
+                .unwrap();
+            this.tx
+                .send(("lookup".into(), 899, Ok(json!({"word":"old"}))))
+                .unwrap();
+            this.poll(window, cx);
+            assert_eq!(this.nav.result["word"], "new");
+        })
+    });
+}
+#[gpui::test]
+fn graph_return_keeps_original_lookup(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.nav = Navigation {
+                query: "still".into(),
+                source: 2,
+                result: json!({"word":"still"}),
+                ..Default::default()
+            };
+            this.graph = json!({"word":"still","senses":[]});
+            this.graph_open = true;
+            this.nav.query = "quiet".into();
+            this.cache
+                .insert(this.cache_key(), json!({"word":"quiet"}), 100);
+            this.nav.query = "still".into();
+            this.follow("quiet".into(), window, cx);
+            assert_eq!(this.nav.query, "quiet");
+            this.back(window, cx);
+            assert_eq!(this.nav.query, "still");
+            assert_eq!(this.nav.source, 2);
+            assert_eq!(this.nav.result["word"], "still");
+            assert_eq!(this.graph["word"], "still");
+            assert!(this.graph_open);
+        })
+    });
+}
+#[gpui::test]
+fn dirty_notes_block_page_switch(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.page = 2;
+            this.edit(Value::Null, window, cx);
+            this.dirty = true;
+            this.navigate(0, window, cx);
+            assert_eq!(this.page, 2);
+            assert_eq!(this.leave_page, Some(0));
+            assert!(this.editing);
+        })
+    });
+}
+#[gpui::test]
+fn all_native_pages_render_at_minimum_size(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.simulate_resize(size(px(600.), px(500.)));
+    for page in 0..5 {
+        cx.update(|window, cx| {
+            view.update(cx, |this, cx| {
+                this.page = page;
+                this.render(window, cx).into_any_element();
+                cx.notify();
+            })
+        });
+        cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn source_switch_preserves_unsubmitted_input(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.nav.query = "good".into();
+            this.nav.source = 3;
+            this.cache
+                .insert(this.cache_key(), json!({"word":"good","senses":[]}), 100);
+            this.input
+                .update(cx, |s, cx| s.set_value("unsubmitted", window, cx));
+            this.select_source(3, cx);
+            assert_eq!(this.nav.query, "good");
+            assert_eq!(this.nav.result["word"], "good");
+            assert_eq!(this.input.read(cx).value().as_str(), "unsubmitted");
+        })
+    });
+}
+#[gpui::test]
+fn deletion_of_another_word_preserves_draft(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.edit(
+                json!({"id":1,"word":"first","syncVersion":"version"}),
+                window,
+                cx,
+            );
+            this.dirty = true;
+            this.request_delete(2, cx);
+            assert!(this.delete_confirm.is_none());
+            assert!(this.editing);
+            assert!(this.dirty);
+            this.deleting_id = Some(2);
+            this.latest.insert("delete".into(), 800);
+            this.tx
+                .send(("delete".into(), 800, Ok(Value::Null)))
+                .unwrap();
+            this.poll(window, cx);
+            assert!(this.editing);
+            assert!(this.dirty);
+            assert_eq!(this.word.read(cx).value().as_str(), "first");
+        })
+    });
+}
+#[gpui::test]
+fn model_change_rejects_old_response_and_cache(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.nav.query = "good".into();
+            this.nav.source = 1;
+            this.latest.insert("lookup-1".into(), 800);
+            this.pending.insert("lookup-1".into());
+            this.lookup_keys.insert(
+                800,
+                LookupRequest {
+                    cache_key: this.cache_key(),
+                    query: "good".into(),
+                    source: 1,
+                },
+            );
+            this.prefs.model = 2;
+            this.persist(cx);
+            this.tx
+                .send((
+                    "lookup-1".into(),
+                    800,
+                    Ok(json!({"word":"good","modelId":"qwen3-0.6b","content":"old"})),
+                ))
+                .unwrap();
+            this.poll(window, cx);
+            assert!(this.nav.result.is_null());
+            assert!(this.cache.get(&this.cache_key()).is_none());
+            assert!(!this.lookup_pending());
+        })
+    });
+}
+#[gpui::test]
+fn late_graph_cannot_replace_new_word(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.latest.insert("graph".into(), 800);
+            this.latest.insert("mnemonic".into(), 801);
+            this.prefs.enabled_sources = vec![0];
+            this.nav.source = 0;
+            this.submit_query("new".into(), cx);
+            this.tx
+                .send(("graph".into(), 800, Ok(json!({"word":"old"}))))
+                .unwrap();
+            this.tx
+                .send(("mnemonic".into(), 801, Ok(json!("old hint"))))
+                .unwrap();
+            this.poll(window, cx);
+            assert!(this.graph.is_null());
+            assert!(this.mnemonic.is_null());
+        })
+    });
+}
+#[gpui::test]
+fn delete_key_confirms_only_on_word_list(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    wait(&view, cx, "book");
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.page = 2;
+            this.book = vec![json!({"id":42,"word":"example"})];
+            this.selected = Some(42);
+            this.list_focus.focus(window);
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("delete");
+    cx.update(|_, cx| view.update(cx, |this, _| assert_eq!(this.delete_confirm, Some(42))));
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.delete_confirm = None;
+            this.book_search.update(cx, |s, cx| {
+                s.set_value("text", window, cx);
+                s.focus(window, cx);
+            });
+        })
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("delete");
+    cx.update(|_, cx| view.update(cx, |this, _| assert!(this.delete_confirm.is_none())));
+}
+#[gpui::test]
+fn background_success_keeps_save_error_visible(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.latest.insert("save".into(), 800);
+            this.latest.insert("llm".into(), 801);
+            this.tx
+                .send(("save".into(), 800, Err("stale note".into())))
+                .unwrap();
+            this.tx
+                .send(("llm".into(), 801, Ok(json!({"models":[]}))))
+                .unwrap();
+            this.poll(window, cx);
+            assert_eq!(
+                this.request_errors.get("save").map(String::as_str),
+                Some("stale note")
+            );
+        })
+    });
+}
+
+#[gpui::test]
+fn text_typed_after_save_keeps_its_draft(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window,cx|view.update(cx,|this,cx|{
+        this.edit(json!({"id":1,"word":"good","definitionMarkdown":"old","syncVersion":"before"}),window,cx);
+        this.saving_draft=Some(this.draft(cx));this.latest.insert("save".into(),800);this.pending.insert("save".into());
+        this.definition.update(cx,|s,cx|s.set_value("new text typed during save",window,cx));
+        this.tx.send(("save".into(),800,Ok(json!({"id":1,"word":"good","definitionMarkdown":"old","syncVersion":"after"})))).unwrap();this.poll(window,cx);
+        assert!(this.editing);assert!(this.dirty);assert_eq!(this.definition.read(cx).value().as_str(),"new text typed during save");assert_eq!(this.edit_version.as_deref(),Some("after"));
+    }));
+}
+#[gpui::test]
+fn duplicate_new_note_keeps_user_content(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.edit(Value::Null, window, cx);
+            this.word
+                .update(cx, |s, cx| s.set_value("good", window, cx));
+            this.definition
+                .update(cx, |s, cx| s.set_value("my new note", window, cx));
+            this.dirty = true;
+            this.saving_draft = Some(this.draft(cx));
+            this.latest.insert("save".into(), 800);
+            this.tx
+                .send((
+                    "save".into(),
+                    800,
+                    Ok(json!({"id":1,"word":"good","definitionMarkdown":"existing note"})),
+                ))
+                .unwrap();
+            this.poll(window, cx);
+            assert!(this.editing);
+            assert!(this.dirty);
+            assert!(this.edit_id.is_none());
+            assert_eq!(this.definition.read(cx).value().as_str(), "my new note");
+            assert!(this.request_errors.contains_key("save"));
+        })
+    });
+}
+#[gpui::test]
+fn plain_lookup_does_not_start_ai(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.nav.source = 0;
+            this.submit_query("good".into(), cx);
+            assert!(!this.pending.contains("lookup-1"));
+            this.select_source(1, cx);
+            assert!(this.pending.contains("lookup-1"));
+        })
+    });
+}
+#[gpui::test]
+fn reset_selects_an_enabled_source(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.nav.source = 4;
+            this.nav.query = "good".into();
+            this.prefs.enabled_sources = vec![4];
+            this.persist(cx);
+            this.reset_settings(window, cx);
+            assert!(this.prefs.enabled_sources.contains(&this.nav.source));
+            assert_eq!(this.nav.source, 0);
+        })
+    });
+}
+#[gpui::test]
+fn selection_lookup_waits_for_discard_choice(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.page = 2;
+            this.edit(Value::Null, window, cx);
+            this.dirty = true;
+            this.lookup_selection("selected".into(), window, cx);
+            assert_eq!(this.page, 2);
+            assert_eq!(this.pending_lookup.as_deref(), Some("selected"));
+            this.discard_and_leave(window, cx);
+            assert_eq!(this.page, 0);
+            assert_eq!(this.nav.query, "selected");
+            assert!(this.pending_lookup.is_none());
+            assert!(!this.editing);
+        })
+    });
+}
+#[gpui::test]
+fn opening_a_note_is_initially_clean(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.edit(
+                json!({"id":1,"word":"good","definitionMarkdown":"saved content"}),
+                window,
+                cx,
+            )
+        })
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| view.update(cx, |this, _| assert!(!this.dirty)));
+}
+
+#[gpui::test]
+fn quit_waits_for_pending_save_and_preserves_dirty_note(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.edit(Value::Null, window, cx);
+            this.word
+                .update(cx, |s, cx| s.set_value("unsaved", window, cx));
+            this.dirty = true;
+            this.pending.insert("save".into());
+        });
+        request_quit(cx);
+    });
+    cx.run_until_parked();
+    assert!(!cx.has_pending_prompt());
+    cx.update(|_, cx| {
+        view.update(cx, |this, _| {
+            assert!(this.editing);
+            this.pending.remove("save");
+        });
+        request_quit(cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.has_pending_prompt());
+    cx.simulate_prompt_answer("继续编辑");
+    cx.run_until_parked();
+    cx.update(|_, cx| view.update(cx, |this, _| assert!(this.editing && this.dirty)));
+}
+#[gpui::test]
+fn interrupted_shutdown_recovers_the_exact_markdown_draft(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.edit(Value::Null, window, cx);
+            this.word
+                .update(cx, |s, cx| s.set_value("good", window, cx));
+            this.definition.update(cx, |s, cx| {
+                s.set_value("**adj.** 良好\n\n- note", window, cx)
+            });
+            this.dirty = true;
+            this.backup_draft(cx);
+            this.editing = false;
+            this.dirty = false;
+            this.word.update(cx, |s, cx| s.set_value("", window, cx));
+            this.definition
+                .update(cx, |s, cx| s.set_value("", window, cx));
+            this.recover_draft(window, cx);
+            assert!(this.editing && this.dirty);
+            assert_eq!(this.page, 2);
+            assert_eq!(this.word.read(cx).value().as_ref(), "good");
+            assert_eq!(
+                this.definition.read(cx).value().as_ref(),
+                "**adj.** 良好\n\n- note"
+            );
+        })
+    });
+}
+
+#[gpui::test]
+fn vocabulary_columns_stay_inside_the_smallest_window(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    wait(&view, cx, "book");
+    cx.simulate_resize(size(px(600.), px(500.)));
+    for dark in [false, true] {
+        for scale in [0.5, 1., 2.] {
+            cx.update(|window,cx|view.update(cx,|this,cx|{
+                this.prefs.dark=dark;this.prefs.scale=scale;configure_theme(&this.prefs,Some(window),cx);
+                this.book=vec![json!({"id":1,"word":"serendipity","phonetic":"/ˌserənˈdɪpəti/","definitionMarkdown":"**n.** 意外发现美好事物的幸运\n\nAn unexpected discovery."})];
+                this.selected=Some(1);this.page=2;cx.notify();
+            }));
+            cx.run_until_parked();
+            let root = cx.debug_bounds("aurora-root").unwrap();
+            let list = cx.debug_bounds("vocabulary-list").unwrap();
+            let detail = cx.debug_bounds("vocabulary-detail").unwrap();
+            assert!(list.left() >= root.left());
+            assert!(
+                detail.right() <= root.right(),
+                "Detail overflows at {scale}: {detail:?}, {root:?}"
+            );
+            assert!(list.right() < detail.left(), "Columns overlap at {scale}");
+        }
+    }
+}
+
+#[gpui::test]
+fn submitting_an_empty_query_clears_old_results(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.nav.query = "old".into();
+            this.nav.result = json!({"word":"old"});
+            this.graph = json!({"word":"old"});
+            this.graph_open = true;
+            this.suggestions = vec!["older".into()];
+            this.pending.insert("graph".into());
+            this.pending.insert("lookup-0".into());
+            this.input.update(cx, |s, cx| s.set_value(" ", window, cx));
+            this.lookup(cx);
+            assert!(this.nav.query.is_empty());
+            assert!(this.nav.result.is_null());
+            assert!(this.graph.is_null());
+            assert!(!this.graph_open);
+            assert!(this.suggestions.is_empty());
+            assert!(!this.pending.contains("graph"));
+            assert!(!this.pending.contains("lookup-0"));
+        })
+    });
+}
+
+#[test]
+fn markdown_pos_ranges_preserve_prose_and_utf8_offsets() {
+    use gpui_component::text::dictionary_pos_ranges;
+    let text = "n. 意外的幸运\nAn unexpected discovery.\nadj. / adv. 非常好";
+    let labels: Vec<_> = dictionary_pos_ranges(text)
+        .into_iter()
+        .map(|r| &text[r])
+        .collect();
+    assert_eq!(labels, vec!["n.", "adj. / adv."]);
+    assert!(dictionary_pos_ranges("A good day. Normal prose.").is_empty());
+    assert_eq!(dictionary_pos_ranges("noun"), vec![0..4]);
+}
+
+#[gpui::test]
+fn keyboard_suggestions_submit_the_highlighted_word(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.input.update(cx, |s, cx| {
+                s.set_value("goo", window, cx);
+                s.focus(window, cx);
+            });
+            this.suggestions = vec!["good".into(), "goodness".into()];
+            this.suggestion_index = None;
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("down");
+    cx.update(|_, cx| view.update(cx, |this, _| assert_eq!(this.suggestion_index, Some(0))));
+    cx.simulate_keystrokes("enter");
+    cx.update(|_, cx| view.update(cx, |this, _| assert_eq!(this.nav.query, "good")));
+}
+#[gpui::test]
+fn filled_settings_and_quiz_states_render_in_both_languages(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    wait(&view, cx, "book");
+    for (language, dark) in [("zh", false), ("en", true)] {
+        for tab in 0..3 {
+            cx.update(|window, cx| {
+                view.update(cx, |this, cx| {
+                    this.page = 3;
+                    this.settings_tab = tab;
+                    this.prefs.language = language.into();
+                    this.prefs.dark = dark;
+                    configure_theme(&this.prefs, Some(window), cx);
+                    cx.notify();
+                })
+            });
+            cx.run_until_parked();
+            let root = cx.debug_bounds("aurora-root").unwrap();
+            let content = cx.debug_bounds("page-scroll").unwrap();
+            assert!(content.right() <= root.right());
+            assert!(content.size.height > px(0.));
+        }
+        for choice in [None, Some(1)] {
+            cx.update(|_,cx|view.update(cx,|this,cx|{
+                this.page=4;this.quiz_queue=vec![json!({"word":"good"})];
+                this.question=json!({"sentence":"This is a ____ day.","translation":"这是美好的一天。","options":["good","dark","cold","long"],"correctIndex":0,"explanation":"good 表示美好的。"});
+                this.choice=choice;cx.notify();
+            }));
+            cx.run_until_parked();
+        }
+    }
+}
+
+#[gpui::test]
+fn startup_reveals_the_window_without_waiting_for_a_hidden_frame(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let host = AppHandle::new(dir.path().into(), dir.path().join("resources")).unwrap();
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        open_desktop(host, dir.path().join("preferences.json"), cx);
+        assert!(
+            cx.active_window().is_some(),
+            "Startup left the window hidden"
+        );
+    });
+}
+
+#[gpui::test]
+fn suggestions_overlay_the_page_without_stretching_the_search_box(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.suggestions = vec!["good".into(), "goodness".into()];
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    let search = cx.debug_bounds("query-search").unwrap();
+    let popup = cx.debug_bounds("suggestion-popup").unwrap();
+    assert!(
+        search.size.height <= px(62.),
+        "Suggestions stretched search: {search:?}"
+    );
+    assert!(popup.top() >= search.bottom() - px(1.));
+}
+#[gpui::test]
+fn source_drop_inserts_before_target_while_keyboard_moves_by_offset(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.drop_source(0, 2, cx);
+            assert_eq!(this.prefs.source_order, vec![1, 0, 2, 3, 4]);
+            this.move_source(0, 2, cx);
+            assert_eq!(this.prefs.source_order, vec![1, 2, 0, 3, 4]);
+        })
+    });
+}
+#[test]
+fn local_sense_groups_keep_parts_of_speech_and_numbered_meanings() {
+    let entry = json!({"pos":"n.","translation":"n. 善意；好处\na. 优良的;合适的"});
+    assert_eq!(
+        aurora_gpui::model::local_senses(&entry),
+        vec![
+            ("n.".into(), vec!["善意".into(), "好处".into()]),
+            ("a.".into(), vec!["优良的".into(), "合适的".into()])
+        ]
+    );
+}
+
+#[gpui::test]
+fn dictionary_settings_preserve_unrelated_translation(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.latest.insert("translation".into(), 800);
+            this.pending.insert("translation".into());
+            this.latest.insert("lookup-0".into(), 801);
+            this.pending.insert("lookup-0".into());
+            this.nav.source = 0;
+            this.nav.result = json!({"word":"good"});
+            this.prefs.dictionary_prompt = "A new dictionary prompt".into();
+            this.persist(cx);
+            assert!(this.pending.contains("translation"));
+            assert!(this.pending.contains("lookup-0"));
+            assert_eq!(this.nav.result["word"], "good");
+            this.tx
+                .send((
+                    "translation".into(),
+                    800,
+                    Ok(json!({"content":"translation completed"})),
+                ))
+                .unwrap();
+            this.poll(window, cx);
+            assert_eq!(this.translation["content"], "translation completed");
+        })
+    });
+}
+#[gpui::test]
+fn dismissing_or_disabling_suggestions_rejects_late_responses(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            for disable in [false, true] {
+                this.latest.insert("suggest".into(), 800);
+                this.pending.insert("suggest".into());
+                this.suggestions = vec!["good".into()];
+                this.suggestion_index = Some(0);
+                if disable {
+                    this.prefs.suggestions = false;
+                    this.persist(cx);
+                } else {
+                    this.dismiss_suggestions();
+                }
+                this.tx
+                    .send((
+                        "suggest".into(),
+                        800,
+                        Ok(json!({"suggestions":["goodness"]})),
+                    ))
+                    .unwrap();
+                this.poll(window, cx);
+                assert!(this.suggestions.is_empty());
+                assert!(this.suggestion_index.is_none());
+            }
+        })
+    });
+}
+
+#[gpui::test]
+fn returning_to_ai_uses_only_completed_current_model_results(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.nav.query = "good".into();
+            this.nav.source = 1;
+            this.cache.insert(
+                this.cache_key(),
+                json!({"word":"good","content":"old model"}),
+                100,
+            );
+            this.nav
+                .history
+                .push(("good".into(), 1, json!({"content":"partial"})));
+            this.nav.query = "kind".into();
+            this.prefs.model = 2;
+            this.persist(cx);
+            this.back(window, cx);
+            assert!(this.nav.result.is_null());
+            assert!(this.lookup_pending());
+            this.invalidate_lookups();
+            this.cache.insert(
+                this.cache_key(),
+                json!({"word":"good","content":"completed new model"}),
+                100,
+            );
+            this.nav
+                .history
+                .push(("good".into(), 1, json!({"content":"partial"})));
+            this.nav.query = "kind".into();
+            this.back(window, cx);
+            assert_eq!(this.nav.result["content"], "completed new model");
+            assert!(!this.lookup_pending());
+        })
+    });
+}
+#[gpui::test]
+fn escape_from_the_search_input_dismisses_inflight_suggestions(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.input.update(cx, |input, cx| input.focus(window, cx));
+            this.suggestions = vec!["good".into()];
+            this.latest.insert("suggest".into(), 800);
+            this.pending.insert("suggest".into());
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.tx
+                .send((
+                    "suggest".into(),
+                    800,
+                    Ok(json!({"suggestions":["goodness"]})),
+                ))
+                .unwrap();
+            this.poll(window, cx);
+            assert!(this.suggestions.is_empty());
+            assert!(!this.pending.contains("suggest"));
+        })
+    });
+}
+
+#[gpui::test]
+fn changing_pages_starts_at_the_top_without_discarding_a_dirty_editor(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.page = 2;
+            this.page_scroll.set_offset(point(px(0.), px(-180.)));
+            this.navigate(1, window, cx);
+            assert_eq!(this.page_scroll.offset(), point(px(0.), px(0.)));
+            this.page = 2;
+            this.editing = true;
+            this.dirty = true;
+            this.page_scroll.set_offset(point(px(0.), px(-180.)));
+            this.navigate(1, window, cx);
+            assert_eq!(this.page, 2);
+            assert_eq!(this.page_scroll.offset(), point(px(0.), px(-180.)));
+        })
+    });
+}
+
+#[gpui::test]
+fn successful_book_file_change_clears_the_previous_editor(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| view.update(cx, |this, cx| {
+        this.edit(json!({"id":17,"word":"old","syncVersion":"old-version","definitionMarkdown":"old note"}), window, cx);
+        this.book = vec![json!({"id":17,"word":"old"})];
+        this.quiz_finished = true;
+        this.file_changes_book = true;
+        this.latest.insert("files".into(), 900);
+        this.pending.insert("files".into());
+        this.tx.send(("files".into(),900,Ok(json!({"path":"new-book.sqlite3"})))).unwrap();
+        this.poll(window,cx);
+        assert!(this.book.is_empty());
+        assert_eq!(this.book_generation, 1);
+        assert!(!this.quiz_finished);
+        assert!(!this.editing);
+        assert!(this.edit_id.is_none());
+        assert!(this.edit_version.is_none());
+        assert!(this.selected.is_none());
+        assert!(this.word.read(cx).value().is_empty());
+        assert!(this.definition.read(cx).value().is_empty());
+    }));
+}
+#[gpui::test]
+fn saving_collins_uses_its_own_examples(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    wait(&view, cx, "book");
+    cx.update(|_,cx|view.update(cx,|this,cx|{
+        this.section=1;
+        this.add_lookup_result(json!({"word":"good","examples":[{"english":"Concise example"}],"sections":[
+            {"id":"simple","senses":[{"partOfSpeech":"adj.","definitions":["concise"]}],"examples":[{"english":"Concise example"}]},
+            {"id":"collins","senses":[{"partOfSpeech":"adj.","definitions":["Collins definition"]}],"examples":[{"english":"Collins example","translation":"柯林斯例句"}]}
+        ]}),cx);
+    }));
+    wait(&view, cx, "add");
+    wait(&view, cx, "book");
+    cx.update(|_, cx| {
+        view.update(cx, |this, _| {
+            assert!(string(&this.book[0], "definitionMarkdown").contains("Collins definition"));
+            let examples = string(&this.book[0], "examplesMarkdown");
+            assert!(examples.contains("Collins example"));
+            assert!(!examples.contains("Concise example"));
+        })
+    });
+}
+
+#[gpui::test]
+fn export_preserves_the_clean_note_editor(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.edit(
+                json!({"id":17,"word":"old","syncVersion":"version","definitionMarkdown":"note"}),
+                window,
+                cx,
+            );
+            this.file_changes_book = false;
+            this.latest.insert("files".into(), 900);
+            this.pending.insert("files".into());
+            this.tx
+                .send(("files".into(), 900, Ok(json!({"path":"copy.sqlite3"}))))
+                .unwrap();
+            this.poll(window, cx);
+            assert!(this.editing);
+            assert_eq!(this.edit_id, Some(17));
+            assert_eq!(this.word.read(cx).value(), "old");
+        })
+    });
+}
+
+#[gpui::test]
+fn picker_completion_rechecks_drafts_and_pending_mutations(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.edit(json!({"word":"unsaved"}), window, cx);
+            this.dirty = true;
+            this.begin_file_operation(
+                "open_vocabulary_book",
+                json!({"sourcePath":"never-opened.sqlite3"}),
+                cx,
+            );
+            assert!(!this.pending.contains("files"));
+            assert!(!this.file_changes_book);
+            this.dirty = false;
+            this.pending.insert("add".into());
+            this.begin_file_operation(
+                "open_vocabulary_book",
+                json!({"sourcePath":"never-opened.sqlite3"}),
+                cx,
+            );
+            assert!(!this.pending.contains("files"));
+            this.pending.remove("add");
+            this.file_changes_book = true;
+            this.save_entry(cx);
+            assert!(!this.pending.contains("save"));
+        })
+    });
+}
+
+#[gpui::test]
+fn clicking_graph_word_and_header_back_restores_the_original_entry(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.simulate_resize(size(px(650.), px(1000.)));
+    cx.update(|_, cx| view.update(cx, |this, cx| {
+        this.prefs.enabled_sources = vec![0];
+        this.nav.query = "still".into();
+        this.nav.source = 0;
+        this.nav.result = json!({"entries":[{"word":"still","translation":"安静"}]});
+        this.graph = json!({"word":"still","senses":[{"partOfSpeech":"adj.","gloss":"calm","synonyms":[{"word":"quiet"}]}]});
+        this.graph_open = true;
+        this.service_fixtures.insert("lookup_local".into(), json!({"entries":[{"word":"quiet"}]}));
+        this.service_fixtures.insert("lookup_word_graph".into(), json!({"word":"quiet"}));
+        cx.notify();
+    }));
+    cx.run_until_parked();
+    let node = cx.debug_bounds("graph-synonym-0-0").unwrap();
+    cx.simulate_click(node.center(), Modifiers::none());
+    wait(&view, cx, "lookup-0");
+    wait(&view, cx, "graph");
+    cx.update(|_, cx| assert_eq!(view.read(cx).nav.query, "quiet"));
+    let back = cx.debug_bounds("graph-back").unwrap();
+    cx.simulate_click(back.center(), Modifiers::none());
+    cx.update(|_, cx| {
+        let this = view.read(cx);
+        assert_eq!(this.nav.query, "still");
+        assert_eq!(this.nav.result["entries"][0]["translation"], "安静");
+        assert_eq!(this.graph["word"], "still");
+        assert!(this.nav.history.is_empty());
+    });
+}
+
+#[gpui::test]
+fn input_right_click_keeps_copy_and_adds_the_selected_word(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    wait(&view, cx, "book");
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.prefs.suggestions = false;
+            this.input.update(cx, |s, cx| {
+                s.set_value("still", window, cx);
+                s.focus(window, cx);
+            });
+            this.service_fixtures.insert(
+                "lookup_local".into(),
+                json!({"entries":[{"word":"still","translation":"静止"}]}),
+            );
+            window.dispatch_action(Box::new(gpui_component::input::SelectAll), cx);
+        })
+    });
+    cx.run_until_parked();
+    let search = cx.debug_bounds("query-search").unwrap();
+    let position = point(search.left() + px(65.), search.center().y);
+    cx.simulate_mouse_down(position, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(position, MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("popup-item-Integer(1)").is_some(),
+        "Copy remains in the input menu"
+    );
+    let add = cx
+        .debug_bounds("popup-item-Integer(7)")
+        .expect("Add selection action");
+    cx.simulate_click(add.center(), Modifiers::none());
+    wait(&view, cx, "selected-lookup");
+    wait(&view, cx, "add");
+    wait(&view, cx, "book");
+    cx.update(|_, cx| {
+        assert_eq!(view.read(cx).book.len(), 1);
+        assert_eq!(view.read(cx).book[0]["word"], "still");
+    });
+}

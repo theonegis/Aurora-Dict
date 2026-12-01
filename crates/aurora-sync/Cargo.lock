@@ -73,6 +73,7 @@ dependencies = [
  "aurora-core",
  "axum",
  "axum-server",
+ "if-addrs",
  "mdns-sd",
  "qrcode",
  "rcgen",

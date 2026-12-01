@@ -1,3 +1,7 @@
+pub mod ai;
+#[cfg(feature = "storage")]
 pub mod dictionary;
-pub mod vocabulary;
+#[cfg(feature = "storage")]
 pub mod sync;
+#[cfg(feature = "storage")]
+pub mod vocabulary;

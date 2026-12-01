@@ -104,6 +104,31 @@ struct Shared {
     invite: Mutex<Option<Invite>>,
     on_change: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
+// Include numeric LAN addresses so pairing does not depend on multicast DNS.
+fn lan_addresses() -> Vec<String> {
+    let mut addresses: Vec<_> = if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|iface| match iface.ip() {
+            std::net::IpAddr::V4(ip) if ip.is_private() && !ip.is_loopback() => Some(ip),
+            _ => None,
+        })
+        .collect();
+    addresses.sort();
+    addresses.dedup();
+    // UDP connect chooses the preferred interface without sending any packets.
+    let preferred = std::net::UdpSocket::bind("0.0.0.0:0")
+        .ok()
+        .and_then(|socket| {
+            socket.connect("192.0.2.1:9").ok()?;
+            match socket.local_addr().ok()?.ip() {
+                std::net::IpAddr::V4(ip) => Some(ip),
+                _ => None,
+            }
+        });
+    addresses.sort_by_key(|ip| Some(*ip) != preferred);
+    addresses.into_iter().map(|ip| ip.to_string()).collect()
+}
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pairing {
@@ -114,6 +139,8 @@ pub struct Pairing {
     pub host: String,
     pub port: u16,
     pub fingerprint: String,
+    #[serde(default)]
+    pub addresses: Vec<String>,
     pub secret: String,
     pub expires: u64,
 }
@@ -246,14 +273,19 @@ impl Host {
             expires,
             claimed: None,
         });
+        let addresses = lan_addresses();
         let p = Pairing {
             protocol: 1,
             server_id: c.server_id.clone(),
             book_id: self.shared.book_id.clone(),
             name: self.name.clone(),
-            host: host
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| self.host.clone()),
+            host: host.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| {
+                addresses
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| self.host.clone())
+            }),
+            addresses,
             port: self.port,
             fingerprint: c.fingerprint.clone(),
             secret,
@@ -458,6 +490,25 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn pairing_includes_private_addresses_and_preserves_manual_override() {
+        let root = tempfile::tempdir().unwrap();
+        let host = Host::start(root.path(), root.path().join("book.sqlite3"))
+            .await
+            .unwrap();
+        let (auto, _) = host.pairing(None).unwrap();
+        assert!(auto.addresses.iter().all(|address| {
+            address
+                .parse::<std::net::Ipv4Addr>()
+                .is_ok_and(|ip| ip.is_private() && !ip.is_loopback())
+        }));
+        if let Some(first) = auto.addresses.first() {
+            assert_eq!(&auto.host, first);
+        }
+        let (manual, _) = host.pairing(Some("192.168.1.123".into())).unwrap();
+        assert_eq!(manual.host, "192.168.1.123");
+        assert_eq!(auto.fingerprint, manual.fingerprint);
+    }
     #[tokio::test]
     async fn pairing_is_one_device_idempotent_and_revocable() {
         let d = tempfile::tempdir().unwrap();

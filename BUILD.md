@@ -1,304 +1,90 @@
-# 构建 Aurora Dict
+# 编译 Aurora Dict 原生桌面版
 
-本文说明如何在 **macOS、Windows 与 Linux 本机**将 Aurora Dict 编译为可执行程序和可分发安装包。
+桌面 UI 使用 GPUI，业务使用 Rust，端侧推理使用 llama.cpp。移动端继续使用独立目录中的 Flutter 工程，通过共享 `crates/aurora-core` 接入；桌面构建不需要 Flutter、Node.js 或 WebView。
 
-> 请在目标操作系统上构建对应安装包。当前发布目标仅包括 macOS ARM64/x64、Windows x64 和 Linux x64。
+## 准备源码与词库
 
-## 1. 获取源码与离线词库
+安装 Git LFS、Rust 1.100.0（与 CI 一致）和 Python 3。macOS 需要 Xcode Command Line Tools，Windows 需要 Visual Studio 2022 的 C++ 桌面工具和 Windows SDK，Linux 需要下方开发库。
 
-本项目的离线 ECDICT SQLite 资源由 Git LFS 管理。它是应用首次启动时准备本地字典所必需的文件；未下载它时，Tauri 打包会失败。
-
-```bash
+```sh
+git lfs install
 git clone https://github.com/theonegis/Aurora-Dict.git
-cd aurora-dict
-
-git lfs install
+cd Aurora-Dict
 git lfs pull
 ```
 
-确认资源已真实下载，而不是一个几行的 LFS 指针文件：
+`resources/ecdict-sqlite-28.zip` 应约为 207 MB；Git LFS 指针文本不能替代实际词库。词库、许可证、应用图标分别位于 `resources/`、`assets/icons/`；下载或编译的推理引擎存放在忽略提交的 `binaries/`。
 
-```bash
-ls -lh src-tauri/resources/ecdict-sqlite-28.zip
-git lfs ls-files
+## 开发与测试
+
+```sh
+cargo test --locked --manifest-path crates/aurora-desktop-services/Cargo.toml
+cargo test --locked --manifest-path crates/aurora-gpui/Cargo.toml --lib --bin aurora-gpui
+python3 -B -m unittest discover -s tests -p test_gpui_packaging.py -v
+cargo run --locked --manifest-path crates/aurora-gpui/Cargo.toml
 ```
 
-`ecdict-sqlite-28.zip` 的体积约为 207 MB。若文件很小或不存在，请重新执行 `git lfs pull`。
+设置 `AURORA_DATA_DIR` 可使用隔离目录测试，保护日常词本。未设置时沿用 `com.aurora.dictionary` 应用数据目录、SQLite 词本及模型。普通测试不打开音频输出；实际网络查询和模型验证另有 `aurora-desktop-services/examples` 示例。
 
-## 2. 通用工具链
+GPUI 的测试窗口支持在锁屏时运行布局、模拟点击与键盘、导航、状态和 SQLite 测试；macOS 原生窗口合成、真实截图和最小化恢复仍由实际桌面验收。测试窗口不等同于屏幕截图。
 
-项目当前要求：
+## macOS 15 及以上
 
-- Node.js 22 LTS（Node.js 20+ 亦可用于本地开发）；
-- Rust 1.77.2 或更新版本，使用 stable toolchain；
-- Git 与 Git LFS；
-- 目标平台所需的 Tauri 系统依赖。
+Apple Silicon 使用 `aarch64-apple-darwin`，Intel 将下列目标替换为 `x86_64-apple-darwin`。设置部署目标后，在对应架构机器上执行：
 
-安装 Rust（未安装时）：
-
-```bash
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-rustup default stable
-rustc --version
-```
-
-安装 JavaScript 与 Rust 依赖：
-
-```bash
-npm ci
-```
-
-构建前可运行以下检查：
-
-```bash
-npm run build
-cd src-tauri
-cargo test --lib
-cd ..
-```
-
-启动开发版桌面程序：
-
-```bash
-npm run tauri dev
-```
-
-## 3. macOS
-
-### 前置条件
-
-安装 Xcode Command Line Tools：
-
-```bash
-xcode-select --install
-```
-
-确认 Node、Rust 与 Git LFS 已按上文安装。
-
-### 构建 ARM64 DMG
-
-```bash
+```sh
+export MACOSX_DEPLOYMENT_TARGET=15.0
 rustup target add aarch64-apple-darwin
-bash scripts/prepare-llama-sidecar.sh aarch64-apple-darwin
-npm run tauri build -- --target aarch64-apple-darwin --bundles dmg
+AURORA_BUILD_LLAMA_FROM_SOURCE=1 bash scripts/prepare-llama-sidecar.sh aarch64-apple-darwin
+cargo build --locked --release --target aarch64-apple-darwin --manifest-path crates/aurora-gpui/Cargo.toml
+python3 scripts/package-gpui.py --target aarch64-apple-darwin \
+  --executable crates/aurora-gpui/target/aarch64-apple-darwin/release/aurora-gpui \
+  --sidecar binaries/llama-server-aarch64-apple-darwin --out output/native
 ```
 
-产物位于：
+产物为 DMG。加 `--app-only` 生成本机测试 `.app`。打包器进行 ad-hoc 签名；公开分发的开发者签名与 Apple 公证需要发布者配置自己的证书。
 
-```text
-src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/
+## Windows x64
+
+在 Visual Studio 开发环境中安装 CMake、Git Bash、Python 和 NSIS。以下使用 Git Bash；将 NSIS 安装目录加入 PATH。
+
+```sh
+export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS='-C target-feature=+crt-static'
+AURORA_BUILD_LLAMA_FROM_SOURCE=1 bash scripts/prepare-llama-sidecar.sh x86_64-pc-windows-msvc
+cargo build --locked --release --target x86_64-pc-windows-msvc --manifest-path crates/aurora-gpui/Cargo.toml
+python scripts/package-gpui.py --target x86_64-pc-windows-msvc \
+  --executable crates/aurora-gpui/target/x86_64-pc-windows-msvc/release/aurora-gpui.exe \
+  --sidecar binaries/llama-server-x86_64-pc-windows-msvc.exe --out output/native
 ```
 
-### 构建 x64 DMG
+生成当前用户安装的 NSIS 安装器；卸载只移除程序文件，保留用户词本和模型。
 
-```bash
-rustup target add x86_64-apple-darwin
-bash scripts/prepare-llama-sidecar.sh x86_64-apple-darwin
-npm run tauri build -- --target x86_64-apple-darwin --bundles dmg
+## Linux x64
+
+Ubuntu 22.04 开发依赖：
+
+```sh
+sudo apt-get update
+sudo apt-get install -y clang cmake pkg-config libclang-dev libssl-dev \
+  libfontconfig1-dev libfreetype6-dev libx11-dev libx11-xcb-dev \
+  libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+  libvulkan-dev libasound2-dev espeak-ng fonts-noto-core fonts-noto-cjk rpm
+AURORA_BUILD_LLAMA_FROM_SOURCE=1 bash scripts/prepare-llama-sidecar.sh x86_64-unknown-linux-gnu
+cargo build --locked --release --target x86_64-unknown-linux-gnu --manifest-path crates/aurora-gpui/Cargo.toml
+python3 scripts/package-gpui.py --target x86_64-unknown-linux-gnu \
+  --executable crates/aurora-gpui/target/x86_64-unknown-linux-gnu/release/aurora-gpui \
+  --sidecar binaries/llama-server-x86_64-unknown-linux-gnu --out output/native
 ```
 
-产物位于：
+生成 DEB 与 RPM。GPUI 使用 X11/Wayland 和 Vulkan，文件选择器通过桌面 portal；安装器声明相应运行依赖。AUR 辅助脚本 `scripts/generate-aur-package.sh` 使用同版本 DEB 生成本地 PKGBUILD。
 
-```text
-src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/
+## CI、版本与清理
+
+`crates/aurora-gpui/Cargo.toml` 是桌面版本来源，与 `aurora-desktop-services` 版本保持一致。相关提交运行四个平台的测试与安装包构建；正式发布使用与源码版本匹配的新标签，所有五个桌面安装包齐全后发布草稿。已发布标签保持原样。历史 macOS 补发流程会从指定标签取出该版本自己的旧构建文件。
+
+打包器自动删除暂存目录。保存所需安装包后可执行下列命令清理编译缓存；AI 引擎文件可保留供下一次构建使用：
+
+```sh
+cargo clean --manifest-path crates/aurora-gpui/Cargo.toml
+cargo clean --manifest-path crates/aurora-desktop-services/Cargo.toml
 ```
-
-### macOS Dock 图标
-
-默认打包继续使用原有 `icon.icns`，保留已确认合适的 macOS 27 显示效果。针对 macOS 15 上图标偏大的情况，提供显式选择的兼容打包配置；它不按 Intel/Apple Silicon 或屏幕尺寸自动切换。
-
-为 macOS 15 的 Intel Mac 构建时：
-
-```bash
-bash scripts/prepare-llama-sidecar.sh x86_64-apple-darwin
-npm run tauri build -- --target x86_64-apple-darwin --bundles dmg --config src-tauri/tauri.macos-legacy.conf.json
-```
-
-此配置仅替换安装包图标，也适用于应用未运行时的 Dock 显示。其他 macOS 窗口配置仍由 `tauri.macos.conf.json` 提供。默认构建和发布工作流不变；兼容包不是一个会在运行时自动适配系统版本的通用包。兼容包与默认包使用相同应用标识及产物名称，请分开保存，避免混淆。
-
-兼容图标 `icon-macos-legacy.icns` 从共享矢量源 `src-tauri/icons/aurora.svg` 居中缩放至 91%，使主体占画布约 84%，各档普通和 Retina 分辨率使用相同留白。比例由 `scripts/generate-macos-icon.mjs` 中的 `scale` 控制。修改 SVG 或比例后运行：
-
-```bash
-npm ci
-npm run icons:macos
-```
-
-提交重新生成的 `src-tauri/icons/icon-macos-legacy.icns`，再构建兼容包。此命令不覆盖默认 `icon.icns`，也不改变 Windows、Linux 或应用内图标。
-
-验证时，在 macOS 15 安装兼容包，macOS 27 使用默认包，对比 Dock 中相邻图标的可见尺寸，并检查运行/退出及不同 Dock 大小下的表现。若 Dock 仍保留旧图标，可先从 Dock 移除该项目，再从新安装的应用重新添加。跨系统视觉效果需要实机确认。
-
-### 签名与公证
-
-本地构建的应用可用于个人测试。若要将 DMG 交给其他 macOS 用户，则应使用 Apple Developer 的 **Developer ID Application** 证书签名并完成 notarization；否则 Gatekeeper 可能提示应用“已损坏”或无法验证开发者。
-
-## 4. Windows
-
-### 前置条件
-
-1. 安装 [Node.js 22 LTS](https://nodejs.org/) 与 Git for Windows。
-2. 安装 [Rust](https://rustup.rs/) 的 `stable-x86_64-pc-windows-msvc` 工具链。
-3. 安装 Visual Studio 2022 Build Tools，勾选 **Desktop development with C++** 与 MSVC 工具集。
-4. 确保系统已安装 Microsoft Edge WebView2 Runtime（Windows 11 通常已自带）。
-
-在 PowerShell 中确认环境：
-
-```powershell
-node --version
-rustc --version
-git lfs version
-```
-
-### 构建 x64 NSIS 安装器
-
-```powershell
-npm ci
-git lfs pull
-bash scripts/prepare-llama-sidecar.sh x86_64-pc-windows-msvc
-npm run tauri build -- --bundles nsis
-```
-
-产物位于：
-
-```text
-src-tauri\target\release\bundle\nsis\
-```
-
-其中的 `*-setup.exe` 即 Windows 安装程序。
-
-## 5. Linux
-
-Tauri 2 使用 WebKitGTK 4.1。请按发行版安装依赖后再执行构建。
-
-### Debian / Ubuntu
-
-```bash
-sudo apt update
-sudo apt install -y \
-  libwebkit2gtk-4.1-dev \
-  build-essential \
-  curl wget file \
-  libxdo-dev libssl-dev \
-  libayatana-appindicator3-dev \
-  librsvg2-dev \
-  patchelf rpm
-
-npm ci
-git lfs pull
-bash scripts/prepare-llama-sidecar.sh x86_64-unknown-linux-gnu
-npm run tauri build -- --bundles deb,rpm
-```
-
-### Fedora
-
-```bash
-sudo dnf install -y \
-  webkit2gtk4.1-devel \
-  openssl-devel \
-  curl wget file \
-  libappindicator-gtk3-devel \
-  librsvg2-devel \
-  libxdo-devel \
-  gcc gcc-c++ make \
-  dpkg
-
-npm ci
-git lfs pull
-bash scripts/prepare-llama-sidecar.sh x86_64-unknown-linux-gnu
-npm run tauri build -- --bundles rpm,deb
-```
-
-### Arch Linux
-
-```bash
-sudo pacman -Syu --needed \
-  webkit2gtk-4.1 \
-  base-devel \
-  curl wget file openssl \
-  appmenu-gtk-module libappindicator-gtk3 \
-  librsvg xdotool dpkg rpm-tools
-
-npm ci
-git lfs pull
-bash scripts/prepare-llama-sidecar.sh x86_64-unknown-linux-gnu
-npm run tauri build -- --bundles deb,rpm
-```
-
-Linux 安装包产物默认位于：
-
-```text
-src-tauri/target/release/bundle/deb/
-src-tauri/target/release/bundle/rpm/
-```
-
-本机可执行文件（不含安装包）位于：
-
-```text
-src-tauri/target/release/aurora-dict
-```
-
-面向 Arch Linux 用户发布时使用 `aurora-dict-bin` AUR 包，而不是把 deb 或 rpm 直接交给用户。
-
-## 6. 仅构建可执行文件
-
-若只需要测试二进制文件、不生成安装包：
-
-```bash
-npm run tauri build -- --no-bundle
-```
-
-常见输出位置：
-
-| 平台 | 可执行文件 |
-| --- | --- |
-| macOS | `src-tauri/target/release/bundle/macos/Aurora Dict.app` |
-| Windows | `src-tauri\\target\\release\\aurora-dict.exe` |
-| Linux | `src-tauri/target/release/aurora-dict` |
-
-## 7. 常见问题
-
-### `resource path 'resources/ecdict-sqlite-28.zip' doesn't exist`
-
-Git LFS 没有下载离线词库。执行：
-
-```bash
-git lfs install
-git lfs pull
-```
-
-然后确认 `src-tauri/resources/ecdict-sqlite-28.zip` 存在且约 207 MB。
-
-### Linux 提示找不到 WebKitGTK、GTK 或 AppIndicator
-
-请重新执行本章中与你的发行版相对应的系统依赖安装命令。Tauri 2 需要 WebKitGTK 4.1 开发包。
-
-### Windows 提示找不到链接器或 MSVC
-
-安装或修复 Visual Studio Build Tools 的“Desktop development with C++”工作负载，然后重新打开 PowerShell 再运行构建。
-
-### macOS 下载的 DMG 无法被其他用户打开
-
-这是签名与 notarization 问题，而不是离线词库问题。发布给其他用户前需要配置 Apple Developer 证书、签名与公证。
-
-## 8. GitHub Actions 构建全部平台
-
-仓库已提供 [`.github/workflows/release.yml`](.github/workflows/release.yml)。它会在推送 `v*` 格式 Git tag 后构建：
-
-- macOS ARM64 与 x64 DMG；
-- Windows x64 NSIS 安装器；
-- Linux x64 的 DEB 与 RPM。
-
-发布新版本前，请确保 `src-tauri/tauri.conf.json` 的 `version` 与 tag 一致：
-
-```bash
-git tag -a v1.1.0 -m "Aurora Dict v1.1.0"
-git push origin v1.1.0
-```
-
-工作流会用 Git LFS 拉取离线词库；如果 Actions 日志提示资源不存在，请确认该 ZIP 已作为 LFS 文件提交并已上传。
-
-## 参考资料
-
-- [Tauri 前置条件](https://v2.tauri.app/zh-cn/start/prerequisites/)
-- [Tauri 发行与打包](https://v2.tauri.app/distribute/)
-- [Tauri macOS DMG](https://v2.tauri.app/distribute/dmg/)
-- [Tauri Windows 安装器](https://v2.tauri.app/distribute/windows-installer/)

@@ -1,14 +1,10 @@
-# Browser regression tests
+# Desktop regression tests
 
-Run `npm run dev`, open `http://127.0.0.1:1420/tests/review.html`, and click **Run tests**. All five results should say `PASS` and finish with `DONE`.
+The desktop uses GPUI and independent Rust services. Mobile remains a separate Flutter project; its source is not part of this repository.
 
-The harness uses the real React components and browser IndexedDB, mock persistence promises and audio. It never invokes Tauri or changes the desktop SQLite book. Cache tests use `REVIEW-US`/`review-us` in the browser preview's isolated cache.
+- `cargo test --locked --manifest-path crates/aurora-gpui/Cargo.toml --lib --bin aurora-gpui`: real GPUI test-window layout, input, navigation, model/cache state, note editing, deletion and SQLite service integration. Runs while the macOS screen is locked. No audio output.
+- `cargo test --locked --manifest-path crates/aurora-desktop-services/Cargo.toml`: dictionary initialization, provider parsing, model downloads/resume, AI contracts, portable SQLite and LAN lifecycle.
+- `cargo test --locked --manifest-path crates/aurora-sync/Cargo.toml`: shared core and synchronization tests.
+- `python3 -B -m unittest discover -s tests -p test_gpui_packaging.py -v`: native installer contents, resources, permissions and uninstall safety. When NSIS is available, compiles the actual installer script with fixture payloads.
 
-Coverage: pronunciation without IPA, editor locking and duplicate saves, replacing a quiz generator mid-request, overlapping audio/stale speech fallback, case-sensitive cache keys.
-
-Type-check the harness with `./node_modules/.bin/tsc --project tsconfig.review.json --noEmit`.
-
-Main App integration regressions: open `http://127.0.0.1:1420/tests/app-review.html` and click **Run tests**. All three results should say `PASS`: source switching during cache hydration, independent lookup/translation prompt updates, and adding while the first vocabulary load is pending. Tauri IPC is entirely mocked; local preview settings are restored after the run. No native SQLite files or model engines are touched.
-
-
-LAN-sync settings visual harness: open `http://127.0.0.1:1420/tests/lan-sync-review.html`. Enable sync, show the placeholder QR, and resolve either conflict version. This uses mocked IPC only; the QR is deliberately not a real invitation. Verified at 650px and 390px without horizontal overflow. No audio or video is loaded.
+The GPUI test backend exercises layout and simulated events; it does not capture macOS WindowServer output. Actual minimize/restore and material appearance are checked separately on the visible desktop. Opt-in online/model examples use isolated data directories and do not play media.

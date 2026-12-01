@@ -26,7 +26,7 @@ case "$target" in
 esac
 
 root_dir="$(cd "$(dirname "$0")/.." && pwd)"
-output_dir="$root_dir/src-tauri/binaries"
+output_dir="$root_dir/binaries"
 output_path="$output_dir/$output_name"
 
 verify_runtime_dependencies() {
@@ -152,6 +152,7 @@ cmake_args=(
 )
 case "$target" in
   aarch64-apple-darwin) cmake_args+=( -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DGGML_METAL=ON ) ;;
+  x86_64-pc-windows-msvc) cmake_args+=( -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded ) ;;
   x86_64-apple-darwin) cmake_args+=( -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DGGML_METAL=ON ) ;;
 esac
 

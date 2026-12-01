@@ -1,0 +1,27 @@
+[package]
+name = "aurora-desktop-services"
+version = "2.2.0"
+edition = "2021"
+license = "PolyForm-Noncommercial-1.0.0"
+
+[dependencies]
+aurora-core = { path = "../aurora-core" }
+aurora-sync = { path = "../aurora-sync" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "charset", "socks"] }
+scraper = "0.20"
+urlencoding = "2.1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+debug = 1
+
+[profile.dev.build-override]
+debug = true
+strip = "none"

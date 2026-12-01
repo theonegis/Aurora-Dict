@@ -46,7 +46,7 @@ done
   exit 2
 }
 
-asset_name="${asset_name:-aurora-dict_${version}_linux_amd64_deb.deb}"
+asset_name="${asset_name:-aurora-dict_${version}_linux_amd64.deb}"
 release_url="https://github.com/${repository}/releases/download/v${version}/${asset_name}"
 package_file="${output_dir}/${asset_name}"
 
@@ -86,15 +86,20 @@ arch=('x86_64')
 url='https://github.com/${repository}'
 license=('PolyForm-Noncommercial-1.0.0' 'MIT')
 depends=(
-  'cairo'
-  'gdk-pixbuf2'
-  'glib2'
-  'gtk3'
+  'alsa-lib'
+  'fontconfig'
+  'freetype2'
+  'libx11'
+  'libxcb'
+  'libxkbcommon'
+  'libxkbcommon-x11'
+  'wayland'
+  'vulkan-icd-loader'
+  'espeak-ng'
+  'xdg-utils'
+  'xdg-desktop-portal'
+  'xdg-desktop-portal-gtk'
   'hicolor-icon-theme'
-  'libappindicator-gtk3'
-  'libsoup3'
-  'pango'
-  'webkit2gtk-4.1'
 )
 makedepends=('libarchive')
 provides=('aurora-dict')
@@ -135,7 +140,7 @@ package() {
 EOF
 
 cat >"${output_dir}/.gitignore" <<EOF
-aurora-dict_*_linux_amd64_deb.deb
+aurora-dict_*_linux_amd64.deb
 src/
 pkg/
 *.pkg.tar.*

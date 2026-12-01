@@ -1,0 +1,144 @@
+name: GPUI desktop checks
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - 'crates/aurora-gpui/**'
+      - 'crates/aurora-desktop-services/**'
+      - 'crates/aurora-core/**'
+      - 'crates/aurora-sync/**'
+      - 'config/**'
+      - 'resources/**'
+      - 'assets/icons/**'
+      - 'assets/support/**'
+      - '.github/workflows/gpui-check.yml'
+      - 'scripts/package-gpui.py'
+      - 'scripts/prepare-llama-sidecar.sh'
+      - 'tests/test_gpui_packaging.py'
+  pull_request:
+    paths:
+      - 'crates/aurora-gpui/**'
+      - 'crates/aurora-desktop-services/**'
+      - 'crates/aurora-core/**'
+      - 'crates/aurora-sync/**'
+      - 'config/**'
+      - 'resources/**'
+      - 'assets/icons/**'
+      - 'assets/support/**'
+      - '.github/workflows/gpui-check.yml'
+      - 'scripts/package-gpui.py'
+      - 'scripts/prepare-llama-sidecar.sh'
+      - 'tests/test_gpui_packaging.py'
+  workflow_dispatch:
+    inputs:
+      release-build:
+        type: boolean
+        default: false
+        description: Build optimized installers
+  workflow_call:
+    inputs:
+      release-build:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: gpui-${{ github.workflow }}-${{ github.ref }}-${{ inputs.release-build }}
+  cancel-in-progress: true
+jobs:
+  native:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS Apple Silicon
+            runner: macos-15
+            target: aarch64-apple-darwin
+            extension: ""
+          - name: macOS Intel
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
+            extension: ""
+          - name: Windows x64
+            runner: windows-2022
+            target: x86_64-pc-windows-msvc
+            extension: ".exe"
+          - name: Linux x64
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            extension: ""
+    env:
+      AURORA_PROFILE: ${{ inputs.release-build == true && 'release' || 'debug' }}
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      MACOSX_DEPLOYMENT_TARGET: '15.0'
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
+    steps:
+      - name: Set build directory
+        shell: bash
+        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/aurora-gpui-target" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v5
+        with:
+          lfs: true
+      - uses: dtolnay/rust-toolchain@1.100.0
+      - name: Install Linux native dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake pkg-config libclang-dev libssl-dev \
+            libfontconfig1-dev libfreetype6-dev libx11-dev libx11-xcb-dev \
+            libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libvulkan-dev libasound2-dev espeak-ng fonts-noto-core fonts-noto-cjk rpm
+      - name: Install Windows installer tool
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Check installer file layouts and uninstall safety
+        run: python -B -m unittest discover -s tests -p test_gpui_packaging.py -v
+      - name: Test independent desktop services
+        shell: bash
+        run: |
+          flags=()
+          if [[ "$AURORA_PROFILE" == release ]]; then flags+=(--release); fi
+          cargo test --locked --target "${{ matrix.target }}" --manifest-path crates/aurora-desktop-services/Cargo.toml "${flags[@]}"
+      - name: Test native UI state and interactions
+        shell: bash
+        run: |
+          flags=()
+          if [[ "$AURORA_PROFILE" == release ]]; then flags+=(--release); fi
+          cargo test --locked --target "${{ matrix.target }}" --manifest-path crates/aurora-gpui/Cargo.toml --lib --bin aurora-gpui "${flags[@]}"
+      - name: Build native desktop executable
+        shell: bash
+        run: |
+          build_flags=()
+          if [[ "$AURORA_PROFILE" == release ]]; then build_flags+=(--release); fi
+          cargo build --locked --target "${{ matrix.target }}" --manifest-path crates/aurora-gpui/Cargo.toml "${build_flags[@]}"
+      - name: Prepare the pinned local AI engine
+        shell: bash
+        env:
+          AURORA_BUILD_LLAMA_FROM_SOURCE: '1'
+          CMAKE_BUILD_PARALLEL_LEVEL: '2'
+        run: bash scripts/prepare-llama-sidecar.sh ${{ matrix.target }}
+      - name: Package native preview installers
+        shell: bash
+        run: |
+          python scripts/package-gpui.py --target "${{ matrix.target }}" \
+            --executable "${CARGO_TARGET_DIR}/${{ matrix.target }}/${AURORA_PROFILE}/aurora-gpui${{ matrix.extension }}" \
+            --sidecar "binaries/llama-server-${{ matrix.target }}${{ matrix.extension }}" \
+            --out "$RUNNER_TEMP/aurora-gpui-installers"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gpui-preview-${{ matrix.target }}
+          path: ${{ runner.temp }}/aurora-gpui-installers/*
+          retention-days: 7
+      - name: Clean generated build files
+        if: always()
+        shell: bash
+        run: |
+          rm -rf "$CARGO_TARGET_DIR"
+          rm -rf "${TMPDIR:-/tmp}/aurora-dict-llama.cpp"
+          rm -rf "$RUNNER_TEMP/aurora-gpui-installers"

@@ -13,22 +13,35 @@ permissions:
   contents: write
 
 concurrency:
-  group: recover-macos-${{ inputs.tag }}
+  # Serialize asset changes with the main release workflow for this tag.
+  group: release-${{ inputs.tag }}
   cancel-in-progress: false
 
 jobs:
   arm64:
     name: macOS ARM64 on Intel runner
-    # Avoid the ARM runner capacity queue. Both clang and Rust support this target.
     runs-on: macos-15-intel
     env:
       MACOSX_DEPLOYMENT_TARGET: "15.0"
+      CARGO_INCREMENTAL: "0"
     steps:
+      - name: Set isolated build directory
+        shell: bash
+        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/aurora-recovery-target" >> "$GITHUB_ENV"
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.tag }}
           fetch-depth: 0
           lfs: true
+      - name: Identify the tagged desktop implementation
+        id: desktop
+        shell: bash
+        run: |
+          if [[ -f crates/aurora-gpui/Cargo.toml ]]; then
+            echo "engine=gpui" >> "$GITHUB_OUTPUT"
+          else
+            echo "engine=tauri" >> "$GITHUB_OUTPUT"
+          fi
       - name: Validate immutable source and draft release
         id: release
         shell: bash
@@ -37,38 +50,96 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          if [[ -f crates/aurora-gpui/Cargo.toml ]]; then
+            VERSION="$(awk -F'"' '/^version[[:space:]]*=/ { print $2; exit }' crates/aurora-gpui/Cargo.toml)"
+          else
+            VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          fi
           [[ "$RELEASE_TAG" == "v$VERSION" ]]
           [[ "$(git rev-parse HEAD)" == "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" ]]
-          [[ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" == "true" ]] || {
+          [[ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" == true ]] || {
             echo "Recovery only uploads to an existing draft; published releases are immutable." >&2
             exit 2
           }
-          echo "release_id=$(gh release view "$RELEASE_TAG" --json databaseId --jq .databaseId)" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v5
+        if: steps.desktop.outputs.engine == 'tauri'
         with:
           node-version: 22
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.0
         with:
           targets: aarch64-apple-darwin
       - run: npm ci
-      - name: Test shared vocabulary and LAN sync
-        run: cargo test --locked --manifest-path crates/aurora-sync/Cargo.toml --package aurora-core --package aurora-sync
-      - run: bash scripts/prepare-llama-sidecar.sh aarch64-apple-darwin
+        if: steps.desktop.outputs.engine == 'tauri'
+      - name: Test the tagged Tauri implementation
+        if: steps.desktop.outputs.engine == 'tauri'
+        shell: bash
+        run: |
+          if [[ -f crates/aurora-sync/Cargo.toml ]]; then
+            cargo test --locked --manifest-path crates/aurora-sync/Cargo.toml --package aurora-core --package aurora-sync
+          else
+            cargo test --locked --manifest-path src-tauri/Cargo.toml
+          fi
+      - name: Test native services and UI on the Intel host
+        if: steps.desktop.outputs.engine == 'gpui'
+        run: |
+          cargo test --locked --manifest-path crates/aurora-desktop-services/Cargo.toml
+          cargo test --locked --manifest-path crates/aurora-gpui/Cargo.toml --lib --bin aurora-gpui
+      - name: Prepare and verify the tagged AI engine
+        shell: bash
         env:
           AURORA_BUILD_LLAMA_FROM_SOURCE: "1"
           CMAKE_BUILD_PARALLEL_LEVEL: "3"
-      - name: Verify sidecar target architecture
-        run: lipo src-tauri/binaries/llama-server-aarch64-apple-darwin -verify_arch arm64
-      - uses: tauri-apps/tauri-action@v1
+        run: |
+          if [[ -f scripts/prepare-llama-sidecar.sh ]]; then
+            bash scripts/prepare-llama-sidecar.sh aarch64-apple-darwin
+            if [[ -f crates/aurora-gpui/Cargo.toml ]]; then
+              lipo binaries/llama-server-aarch64-apple-darwin -verify_arch arm64
+            else
+              lipo src-tauri/binaries/llama-server-aarch64-apple-darwin -verify_arch arm64
+            fi
+          fi
+      - name: Build and package the native ARM64 application
+        if: steps.desktop.outputs.engine == 'gpui'
+        shell: bash
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin --manifest-path crates/aurora-gpui/Cargo.toml
+          lipo "$CARGO_TARGET_DIR/aarch64-apple-darwin/release/aurora-gpui" -verify_arch arm64
+          python3 scripts/package-gpui.py --target aarch64-apple-darwin \
+            --executable "$CARGO_TARGET_DIR/aarch64-apple-darwin/release/aurora-gpui" \
+            --sidecar binaries/llama-server-aarch64-apple-darwin \
+            --out "$RUNNER_TEMP/aurora-recovery-installers"
+      - name: Build and verify the tagged Tauri ARM64 application
+        if: steps.desktop.outputs.engine == 'tauri'
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ github.token }}
           APPLE_SIGNING_IDENTITY: "-"
-        with:
-          releaseId: ${{ steps.release.outputs.release_id }}
-          args: "--target aarch64-apple-darwin --bundles dmg"
-          uploadUpdaterJson: false
-          releaseAssetNamePattern: "aurora-dict_[version]_[platform]_[arch]_[bundle][ext]"
-      - name: Verify application target architecture
-        run: lipo src-tauri/target/aarch64-apple-darwin/release/aurora-dict -verify_arch arm64
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          npm run tauri build -- --target aarch64-apple-darwin --bundles dmg
+          lipo "$CARGO_TARGET_DIR/aarch64-apple-darwin/release/aurora-dict" -verify_arch arm64
+          installers=("$CARGO_TARGET_DIR/aarch64-apple-darwin/release/bundle/dmg/"*.dmg)
+          [[ ${#installers[@]} == 1 && -f "${installers[0]}" ]]
+          mkdir -p "$RUNNER_TEMP/aurora-recovery-installers"
+          cp "${installers[0]}" "$RUNNER_TEMP/aurora-recovery-installers/aurora-dict_${RELEASE_VERSION}_macos_aarch64.dmg"
+      - name: Upload the verified installer while the release is still a draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" == true ]] || {
+            echo "The release was published during this build; leaving its assets unchanged." >&2
+            exit 2
+          }
+          gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/aurora-recovery-installers/"*.dmg --clobber
+      - name: Clean generated build files
+        if: always()
+        shell: bash
+        run: |
+          rm -rf "$CARGO_TARGET_DIR"
+          rm -rf "${TMPDIR:-/tmp}/aurora-dict-llama.cpp"
+          rm -rf "$RUNNER_TEMP/aurora-recovery-installers"

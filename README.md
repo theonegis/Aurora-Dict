@@ -2,7 +2,7 @@
 
 Aurora Dict 是一款为 Linux 用户而做、也同样适用于 macOS 与 Windows 的中英桌面词典。macOS 版本最低支持 macOS 15 Sequoia。
 
-许多 Linux 上可用的词典要么界面陈旧，要么必须依赖网页或复杂的导入流程。这个项目希望提供另一种体验：打开即可使用的离线词库、清晰可靠的中英查询，以及一个安静、精致、不打扰阅读的桌面界面。它使用 Tauri 2 构建，前端采用 React、TypeScript 与 Vite；在保持轻量的同时，将 iOS 的卡片层次与 Windows Mica 的半透明质感带到桌面端。
+许多 Linux 上可用的词典要么界面陈旧，要么必须依赖网页或复杂的导入流程。这个项目希望提供另一种体验：打开即可使用的离线词库、清晰可靠的中英查询，以及一个安静、精致、不打扰阅读的桌面界面。桌面版采用 GPUI 原生渲染和 Rust 业务核心，保留清晰的卡片层次、青色渐变与轻盈的材质效果；查词、生词本、记忆图谱和本地 AI 均在应用中完成。移动端继续采用 Flutter，与桌面共享 Rust 业务核心。
 
 ## 一分钟了解 Aurora Dict
 
@@ -24,12 +24,12 @@ https://github.com/user-attachments/assets/c6b2e15c-7b0e-4599-8178-a265ff665b6c
 - 安装包内置 ECDICT SQLite 离线词库；首次启动自动准备完成，无需用户导入。
 - 中文查英文、英文查中文、英文拼写建议，以及英式/美式音标与发音。
 - 五个可配置来源：本地 ECDICT、本地 LLM、有道词典、[FreeDictionaryAPI.com](https://freedictionaryapi.com/) 与 [Merriam-Webster API](https://dictionaryapi.com/)；最多同时启用四个，默认启用前四个。
-- 每次查询会并行获取并缓存启用来源的结果；默认保存最近 100 个单词，可在设置中调整。
+- 每次查询并行获取并缓存启用的非 AI 来源，切换到本地 AI 时才启动推理；默认保存最近 100 个单词，可在设置中调整。
 - 独立 SQLite 生词本：查询结果或选中文本可加入，释义、例句与笔记可在生词本中使用 Markdown 编辑；支持自定义保存路径、打开、导入和导出，方便跨设备拷贝使用。
 - 局域网生词本同步：电脑与 iOS / Android 首次扫码配对，手机打开或回到前台后自动同步；支持双向增删改、断线重试、设备撤销及冲突版本保留。
 - 单词记忆图谱：结合在线词源、词义关系和本地拼写相似词，帮助建立记忆联系；本地 AI 可辅助生成记忆提示。
 - 本地 AI 背单词：用生词本生成中英句子填空和四选一练习，支持题量设置、答题解释与错词回顾。
-- 可调中英文界面、主题色、字体、缩放、透明度与材质模糊度。
+- 中英文界面、九种主题色、系统字体与界面缩放；记住窗口尺寸，保护未保存笔记。
 
 有道词典与 FreeDictionaryAPI.com 不需要 API Key；Merriam-Webster 需要用户在设置页填写自己的 API Key。FreeDictionaryAPI.com 使用 English Wiktionary 的结构化数据（CC BY-SA 4.0）；网络不可用时，本地词典仍可独立工作。
 
@@ -45,25 +45,28 @@ https://github.com/user-attachments/assets/c6b2e15c-7b0e-4599-8178-a265ff665b6c
 
 ## 开发
 
-前提：Node.js 20+、当前稳定版 Rust（锁定依赖以 Cargo.lock 为准），以及目标平台所需的 [Tauri 依赖](https://v2.tauri.app/start/prerequisites/)。
+桌面入口位于 `crates/aurora-gpui`，独立业务服务位于 `crates/aurora-desktop-services`，复用 `aurora-core`、`aurora-sync` 和 llama.cpp。运行原生应用无需 Node.js 或 WebView。
+
+使用 Rust 1.100.0（与 CI 一致），macOS 需要 Xcode 命令行工具；Linux 需要 Clang/CMake、Fontconfig、FreeType、X11/XKB、Wayland、Vulkan 和 ALSA 开发包；Windows 使用 MSVC 构建工具及 Windows SDK。具体系统依赖见[构建工作流](.github/workflows/gpui-check.yml)。
 
 ```bash
-npm install
-npm run tauri dev
+cargo run --locked --manifest-path crates/aurora-gpui/Cargo.toml
 ```
 
-仅预览前端：
+原生入口沿用现有生词本和模型目录；开发测试可设置 `AURORA_DATA_DIR` 指向临时目录。显示设置与查询缓存分别保存在 `gpui-preferences.json`、`gpui-query-cache.json`。首次使用会准备安装包自带的离线词库，并显示初始化状态。
 
 ```bash
-npm run dev
+cargo test --locked --manifest-path crates/aurora-gpui/Cargo.toml --lib --bin aurora-gpui
+cargo test --locked --manifest-path crates/aurora-desktop-services/Cargo.toml
+python3 -B -m unittest discover -s tests -p test_gpui_packaging.py -v
 ```
 
-浏览器预览没有 Tauri 后端，因此会以 `serendipity` 的静态体验数据演示本地卡片；真正的 SQLite 查询、系统窗口控制、字体枚举和在线请求均在桌面应用中运行。
+桌面界面、后台服务和安装包均由原生 Rust 工程构建；移动端仍使用独立 Flutter 工程。更多数据兼容、页面功能和打包说明见[原生桌面开发说明](crates/aurora-gpui/README.md)。
 
 界面文案与本地 AI 默认提示词已从代码中分离：
 
-- `config/locales.json`：简体中文和英文界面文案；两种语言使用相同的键名。
-- `config/prompts.json`：词典查询和中英翻译的默认 System Prompt。前端默认值与 Rust 后端兜底值读取同一文件。
+- `config/locales.json`：原界面及共用的简体中文、英文文案；原生补充文案位于 `crates/aurora-gpui/src/native-en.json`。
+- `config/prompts.json`：词典查询和中英翻译的默认 System Prompt。原生界面与 Rust 后端兜底值读取同一文件。
 
 修改这些配置后需要重新构建应用。用户在设置中自行编辑并保存的提示词仍会优先于内置默认值。
 
@@ -73,21 +76,22 @@ Aurora Dict 的代码采用 [PolyForm Noncommercial License 1.0.0](LICENSE)：�
 
 ## 离线词库许可证
 
-`src-tauri/resources/ecdict-sqlite-28.zip` 是随安装包分发的 ECDICT SQLite 资源。应用首次启动会将它解压到系统应用数据目录并建立全文索引。完整的 ECDICT 许可证位于 [src-tauri/resources/ECDICT-LICENSE.txt](src-tauri/resources/ECDICT-LICENSE.txt)。
+`resources/ecdict-sqlite-28.zip` 是随安装包分发的 ECDICT SQLite 资源。应用首次启动会将它解压到系统应用数据目录并建立全文索引。完整的 ECDICT 许可证位于 [resources/ECDICT-LICENSE.txt](resources/ECDICT-LICENSE.txt)。
 
 ## 打包与发布
 
-```Shell
+```bash
+cargo build --release --locked --manifest-path crates/aurora-gpui/Cargo.toml
 bash scripts/prepare-llama-sidecar.sh aarch64-apple-darwin
-npm run tauri build
+python3 scripts/package-gpui.py --target aarch64-apple-darwin \
+  --executable crates/aurora-gpui/target/release/aurora-gpui \
+  --sidecar binaries/llama-server-aarch64-apple-darwin \
+  --out /tmp/aurora-installers
 ```
 
-推送新的 Git tag（或手动运行 Actions）会触发 [发布工作流](.github/workflows/release.yml)。工作流先创建草稿 Release，只有所有平台均构建成功才会公开发布：
+以上为 Apple Silicon 示例；各目标需在对应系统构建。macOS 打包需 `codesign` 和 `hdiutil`；Windows 需 NSIS；Linux 需 `dpkg-deb` 和 RPM 工具。Linux 安装包同时声明系统文件选择器所需的桌面门户及 GTK 后端依赖，支持生词本文件选择和导入导出。临时打包目录自动清理，安装器保留在指定输出目录。
 
-```Shell
-git tag -a v2.2.0 -m "Aurora Dict v2.2.0"
-git push origin v2.2.0
-```
+[原生桌面检查](.github/workflows/gpui-check.yml)在相关提交后构建四个平台，提供预览安装包。也可手动运行[离线 AI 安装包流程](.github/workflows/build-offline-ai.yml)，使用同一套原生构建配置。推送与代码版本一致的新 Git tag 后，[发布工作流](.github/workflows/release.yml)先创建草稿 Release，只有五种安装包全部构建成功才会公开发布；既有版本标签保持原样。手动重试发布时请选择对应标签，避免将新二进制附到旧版本源码。[macOS 补发流程](.github/workflows/recover-macos-release.yml)按标签识别 GPUI 或历史 Tauri 实现，仅向尚未发布的草稿补充安装包。
 
 - macOS ARM64 与 x64 `.dmg`；
 - Windows x64 NSIS `.exe`；
@@ -110,8 +114,8 @@ xattr -rd com.apple.quarantine "/Applications/Aurora Dict.app"
 创作不易，如果您觉得该软件对您的工作学习有所帮助，请考虑打赏作者支持他继续完善该工具。您可以使用微信或支付宝扫码支持：
 
 <p>
-  <img src="src-tauri/resources/IMG_2816.JPG" alt="微信付款码" width="260">
-  <img src="src-tauri/resources/IMG_2817.JPG" alt="支付宝付款码" width="260">
+  <img src="assets/support/IMG_2816.JPG" alt="微信付款码" width="260">
+  <img src="assets/support/IMG_2817.JPG" alt="支付宝付款码" width="260">
 </p>
 
 ## 在线来源说明

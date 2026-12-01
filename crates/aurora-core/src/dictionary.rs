@@ -235,7 +235,7 @@ fn lookup(connection: &Connection, query: &str) -> Result<LocalLookup, String> {
         } else {
             let prefix_sql = format!(
                 "SELECT {} FROM stardict
-                 WHERE word LIKE ?1 ESCAPE '\\' COLLATE NOCASE
+                 WHERE word COLLATE NOCASE LIKE ?1 ESCAPE '\\'
                  ORDER BY frq DESC, word COLLATE NOCASE LIMIT 24",
                 select_columns()
             );
@@ -281,12 +281,14 @@ fn autocomplete_suggestions(
     let mut statement = connection
         .prepare(
             "SELECT word FROM stardict
-             WHERE word LIKE ?1 ESCAPE '\\' COLLATE NOCASE AND lower(word) <> lower(?2)
+             WHERE word COLLATE NOCASE LIKE ?1 ESCAPE '\\' AND lower(word) <> lower(?2)
              ORDER BY frq DESC, word COLLATE NOCASE LIMIT 10",
         )
         .map_err(|error| format!("无法生成输入建议：{error}"))?;
     let prefix_matches = statement
-        .query_map((format!("{}%", escape_like(query)), query), |row| row.get::<_, String>(0))
+        .query_map((format!("{}%", escape_like(query)), query), |row| {
+            row.get::<_, String>(0)
+        })
         .map_err(|error| format!("无法读取输入建议：{error}"))?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| format!("无法读取输入建议：{error}"))?;
@@ -359,7 +361,11 @@ fn search_chinese_entries(
 
 fn sample_data(connection: &Connection) -> Result<bool, String> {
     let count: i64 = connection
-        .query_row("SELECT COUNT(*) FROM stardict", [], |row| row.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM (SELECT 1 FROM stardict LIMIT 6)",
+            [],
+            |row| row.get(0),
+        )
         .map_err(|error| format!("无法读取词库状态：{error}"))?;
     Ok(count <= 5)
 }
@@ -371,12 +377,14 @@ fn spelling_suggestions(connection: &Connection, query: &str) -> Result<Vec<Stri
     let mut statement = connection
         .prepare(
             "SELECT word FROM stardict
-             WHERE word LIKE ?1 ESCAPE '\\' COLLATE NOCASE
+             WHERE word COLLATE NOCASE LIKE ?1 ESCAPE '\\'
              ORDER BY frq DESC, word COLLATE NOCASE LIMIT 240",
         )
         .map_err(|error| format!("无法生成拼写建议：{error}"))?;
     let candidates = statement
-        .query_map([format!("{}%", escape_like(&first.to_string()))], |row| row.get::<_, String>(0))
+        .query_map([format!("{}%", escape_like(&first.to_string()))], |row| {
+            row.get::<_, String>(0)
+        })
         .map_err(|error| format!("无法读取拼写建议：{error}"))?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| format!("无法读取拼写建议：{error}"))?;
@@ -422,8 +430,15 @@ fn complete_dictionary_exists(path: &Path) -> Result<bool, String> {
     let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|e| format!("无法验证本地词库：{e}"))?;
     let has_table = |name: &str| -> Result<bool, String> {
-        connection.query_row("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1", [name], |_| Ok(()))
-            .optional().map(|row| row.is_some()).map_err(|e| format!("无法验证本地词库：{e}"))
+        connection
+            .query_row(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1",
+                [name],
+                |_| Ok(()),
+            )
+            .optional()
+            .map(|row| row.is_some())
+            .map_err(|e| format!("无法验证本地词库：{e}"))
     };
     if !has_table("stardict")? { return Ok(false); }
     let entry_count: i64 = connection.query_row("SELECT COUNT(*) FROM stardict", [], |row| row.get(0))
@@ -527,6 +542,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn bounded_sample_check_preserves_the_sample_threshold() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE stardict(word TEXT); INSERT INTO stardict VALUES ('a'),('b'),('c'),('d'),('e');").unwrap();
+        assert!(sample_data(&db).unwrap());
+        db.execute_batch("INSERT INTO stardict VALUES ('f'),('g');")
+            .unwrap();
+        assert!(!sample_data(&db).unwrap());
+    }
+
+    #[test]
     fn stardict_fts_indexes_the_bundled_source_table() {
         let connection = Connection::open_in_memory().unwrap();
         connection
@@ -595,7 +620,6 @@ mod tests {
         let error = Dictionary::new(path, None).prepare().unwrap_err();
         assert!(error.contains("locked"), "{error}");
     }
-
 }
 
 fn escape_like(value: &str) -> String {
