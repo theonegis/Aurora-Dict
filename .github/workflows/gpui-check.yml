@@ -70,7 +70,7 @@ jobs:
             target: x86_64-unknown-linux-gnu
             extension: ""
     env:
-      AURORA_PROFILE: ${{ inputs.release-build == true && 'release' || 'debug' }}
+      AURORA_PROFILE: ${{ (github.event_name != 'workflow_dispatch' || inputs.release-build == true) && 'release' || 'debug' }}
       CARGO_BUILD_JOBS: '2'
       CARGO_INCREMENTAL: '0'
       MACOSX_DEPLOYMENT_TARGET: '15.0'

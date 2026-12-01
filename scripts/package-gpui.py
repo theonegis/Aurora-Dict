@@ -153,13 +153,13 @@ def linux_tree(stage, executable, sidecar):
     applications.mkdir(parents=True)
     (applications / "aurora-dict.desktop").write_text(
         "[Desktop Entry]\nType=Application\nName=Aurora Dict\nName[zh_CN]=极光字典\n"
-        "Exec=/usr/bin/aurora-dict\nIcon=aurora-dict\nTerminal=false\nCategories=Education;Dictionary;\n")
+        "Exec=/usr/bin/aurora-dict\nIcon=aurora-dict\nTerminal=false\nCategories=Education;Dictionary;\n", encoding="utf-8")
     icon = root / "usr/share/icons/hicolor/256x256/apps/aurora-dict.png"
     icon.parent.mkdir(parents=True)
     shutil.copy2(ROOT / "assets/icons/128x128@2x.png", icon)
     launcher = root / "usr/bin/aurora-dict"
     launcher.parent.mkdir(parents=True)
-    launcher.write_text('#!/bin/sh\nexec /usr/lib/aurora-dict/aurora-dict "$@"\n')
+    launcher.write_text('#!/bin/sh\nexec /usr/lib/aurora-dict/aurora-dict "$@"\n', encoding="utf-8")
     launcher.chmod(0o755)
     return root
 
@@ -173,7 +173,7 @@ def package_linux(stage, out, version, executable, sidecar):
         "Maintainer: TheOneGIS <614106917@qq.com>\nSection: education\nPriority: optional\n"
         "Depends: libc6 (>= 2.35), libstdc++6 (>= 12), libasound2, libfontconfig1, libfreetype6, libx11-6, libx11-xcb1, libxcb1, "
         "libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libvulkan1, espeak-ng, xdg-utils, xdg-desktop-portal, xdg-desktop-portal-gtk\n"
-        "Description: Offline dictionary, local AI and portable vocabulary notes\n")
+        "Description: Offline dictionary, local AI and portable vocabulary notes\n", encoding="utf-8")
     deb = out / f"aurora-dict_{version}_linux_amd64.deb"
     run("dpkg-deb", "--root-owner-group", "--build", root, deb)
     shutil.rmtree(control)
@@ -200,7 +200,7 @@ cp -a "{root}/." "%{{buildroot}}/"
 /usr/lib/aurora-dict
 /usr/share/applications/aurora-dict.desktop
 /usr/share/icons/hicolor/256x256/apps/aurora-dict.png
-''')
+''', encoding="utf-8")
     run("rpmbuild", "--define", f"_topdir {rpm_root}", "--define", "_build_id_links none",
         "--define", "__os_install_post %{nil}", "-bb", spec)
     built = list((rpm_root / "RPMS").rglob("*.rpm"))
@@ -223,7 +223,7 @@ def main():
         if not file.is_file() or file.stat().st_size < 1024:
             parser.error(f"Missing executable: {file}")
     import re
-    manifest = (ROOT / "crates/aurora-gpui/Cargo.toml").read_text()
+    manifest = (ROOT / "crates/aurora-gpui/Cargo.toml").read_text(encoding="utf-8")
     version = re.search(r'^version = "([0-9]+\.[0-9]+\.[0-9]+)"', manifest, re.M).group(1)
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=True)

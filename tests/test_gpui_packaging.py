@@ -57,7 +57,7 @@ class PackagingTests(unittest.TestCase):
         self.executable.rename(executable)
         with patch.object(package, "run"):
             package.package_windows(self.stage, self.out, "2.2.0", executable, self.sidecar)
-        script = (self.stage / "installer.nsi").read_text()
+        script = (self.stage / "installer.nsi").read_text(encoding="utf-8")
         uninstall = script.split('Section "Uninstall"', 1)[1]
         self.assertNotIn("RMDir /r", uninstall)
         self.assertNotIn('Delete "$INSTDIR\\*', uninstall)
@@ -76,10 +76,20 @@ class PackagingTests(unittest.TestCase):
 
     def test_linux_launcher_and_data_are_installed_to_distinct_locations(self):
         root = package.linux_tree(self.stage, self.executable, self.sidecar)
-        self.assertIn('/usr/lib/aurora-dict/aurora-dict "$@"', (root / "usr/bin/aurora-dict").read_text())
+        self.assertIn('/usr/lib/aurora-dict/aurora-dict "$@"', (root / "usr/bin/aurora-dict").read_text(encoding="utf-8"))
         self.assertTrue((root / "usr/lib/aurora-dict/resources/ecdict-sqlite-28.zip").is_file())
-        self.assertIn("Icon=aurora-dict", (root / "usr/share/applications/aurora-dict.desktop").read_text())
+        self.assertIn("Icon=aurora-dict", (root / "usr/share/applications/aurora-dict.desktop").read_text(encoding="utf-8"))
         self.assertFalse((root / "home").exists())
+
+
+    def test_metadata_uses_utf8_even_with_a_windows_legacy_encoding(self):
+        write_text = Path.write_text
+        def legacy_default(path, text, encoding=None, errors=None, newline=None):
+            return write_text(path, text, encoding=encoding or "cp1252", errors=errors, newline=newline)
+        with patch.object(Path, "write_text", legacy_default):
+            root = package.linux_tree(self.stage, self.executable, self.sidecar)
+        desktop = (root / "usr/share/applications/aurora-dict.desktop").read_text(encoding="utf-8")
+        self.assertIn("Name[zh_CN]=极光字典", desktop)
 
 
 if __name__ == "__main__":
