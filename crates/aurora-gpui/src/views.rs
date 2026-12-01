@@ -2418,7 +2418,7 @@ impl Desktop {
             _ => {
                 page = page.child(
                     self.card("Aurora Dict")
-                        .child(self.text("版本 2.2.0"))
+                        .child(self.format_text("版本 {0}", &[env!("CARGO_PKG_VERSION")]))
                         .child(self.note("极光字典 · 为从容学习而设计"))
                         .child(self.text("作者：TheOneGIS"))
                         .child(
@@ -2808,11 +2808,9 @@ impl Render for Desktop {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let titles = ["单词查询", "AI 翻译", "生词本", "设置", "背单词"];
         let width = f32::from(window.bounds().size.width);
-        let compact = width < 620.
-            || self.prefs.scale > 1.2
-            || !self.nav.history.is_empty()
-            || self.page == 2 && (self.book_detail_open || self.editing)
-            || self.prefs.language == "en";
+        // Navigation size depends on the viewport and display settings only.
+        // Detail pages and return links must never change its footprint.
+        let compact = width < 620. || self.prefs.scale > 1.2 || self.prefs.language == "en";
         let page = match self.page {
             1 => self.translation_view(window, cx),
             2 => self.vocabulary_view(window, cx),
@@ -2895,12 +2893,16 @@ impl Render for Desktop {
                         .child(
                             div()
                                 .h_flex()
-                                .items_center()
+                                .items_start()
                                 .justify_between()
                                 .gap_2()
                                 .child(
                                     div()
                                         .h_flex()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .min_h(px(42.))
+                                        .flex_wrap()
                                         .gap_2()
                                         .items_center()
                                         .debug_selector(|| "page-heading".into())
@@ -2920,6 +2922,8 @@ impl Render for Desktop {
                                                         .ghost()
                                                         .xsmall()
                                                         .h(px(32.))
+                                                        .max_w_full()
+                                                        .overflow_hidden()
                                                         .label(self.text("← 生词汇总"))
                                                         .on_click(cx.listener(
                                                             |this, _, window, cx| {
@@ -2935,15 +2939,18 @@ impl Render for Desktop {
                                                 d.child(
                                                     Button::new("back")
                                                         .debug_selector(|| "graph-back".into())
-                                                        .label(
-                                                            self.format_text(
-                                                                "← 返回 {0}",
-                                                                &[self
-                                                                    .nav
-                                                                    .history
-                                                                    .last()
-                                                                    .map(|v| v.0.as_str())
-                                                                    .unwrap_or("")],
+                                                        .max_w_full()
+                                                        .overflow_hidden()
+                                                        .tooltip(self.format_text(
+                                                            "← 返回 {0}",
+                                                            &[self.nav.history.last().map(|v| v.0.as_str()).unwrap_or("")],
+                                                        ))
+                                                        .child(
+                                                            div().min_w_0().truncate().child(
+                                                                self.format_text(
+                                                                    "← 返回 {0}",
+                                                                    &[self.nav.history.last().map(|v| v.0.as_str()).unwrap_or("")],
+                                                                ),
                                                             ),
                                                         )
                                                         .ghost()
@@ -2959,6 +2966,7 @@ impl Render for Desktop {
                                 .child(
                                     div()
                                         .h_flex()
+                                        .flex_shrink_0()
                                         .gap(px(3.))
                                         .p_1()
                                         .debug_selector(|| "primary-nav".into())
@@ -2978,9 +2986,11 @@ impl Render for Desktop {
                                             .map(
                                                 |(title, page, path)| {
                                                     Button::new(("nav", page))
+                                                        .debug_selector(move || format!("primary-nav-{page}"))
                                                         .xsmall()
                                                         .ghost()
                                                         .h(px(32.))
+                                                        .when(compact, |b| b.w(px(36.)))
                                                         .px(px(if compact { 8. } else { 14. }))
                                                         .rounded(px(9.))
                                                         .gap(px(8.))

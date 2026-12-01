@@ -53,7 +53,7 @@
   "浅色模式": "Light appearance",
   "深色模式 ✓": "Dark appearance ✓",
   "清空查询缓存": "Clear cache",
-  "版本 2.2.0": "Version 2.2.0",
+  "版本 {0}": "Version {0}",
   "电脑内容": "Computer version",
   "留空使用系统默认字体。": "Use the system font by default.",
   "系统朗读失败。": "System speech failed.",

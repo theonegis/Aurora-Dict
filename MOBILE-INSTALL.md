@@ -1,6 +1,6 @@
 # 极光字典移动版：下载与安装
 
-中文名 **极光字典**，英文名 **Aurora Dict**。移动版与桌面版的版本号统一为 **2.2.0**，安装包集中在[同一个 GitHub Release](https://github.com/theonegis/Aurora-Dict/releases/tag/v2.2.0)。本仓库仅分发移动端编译产物，不包含 Flutter 移动端源码。
+中文名 **极光字典**，英文名 **Aurora Dict**。移动版当前安装包为 **2.2.0**，兼容桌面 **3.0** 的局域网同步，移动安装包集中在[v2.2.0 Release](https://github.com/theonegis/Aurora-Dict/releases/tag/v2.2.0)。本仓库仅分发移动端编译产物，不包含 Flutter 移动端源码。
 
 ## 下载安装包
 
@@ -53,7 +53,7 @@ cf83949216c65299e88cb6b0caa67c58055bc5c99dc08c89e5361a3ed585ab7c
 
 ## 与电脑同步生词本
 
-1. 电脑安装 [Aurora Dict 2.2.0](https://github.com/theonegis/Aurora-Dict/releases/tag/v2.2.0)，在设置中启用局域网同步并生成配对二维码。
+1. 电脑安装 [最新版 Aurora Dict 桌面版](https://github.com/theonegis/Aurora-Dict/releases/latest)，在设置中启用局域网同步并生成配对二维码。
 2. 手机和电脑连接同一局域网，保持电脑端运行；手机打开「设置 → 设备与同步」，扫码或粘贴配对信息。
 3. 允许手机访问本地网络；完成配对后可手动同步，或启用打开 App 自动同步。
 

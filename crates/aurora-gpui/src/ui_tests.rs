@@ -1277,3 +1277,128 @@ fn merriam_without_a_key_shows_the_configuration_hint(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
 }
+
+#[gpui::test]
+fn primary_navigation_stays_fixed_across_pages_and_return_links(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    wait(&view, cx, "book");
+    for width in [600., 650., 800.] {
+        cx.simulate_resize(size(px(width), px(700.)));
+        for language in ["zh", "en"] {
+            for scale in [1., 1.2, 2.] {
+                cx.update(|window, cx| {
+                    view.update(cx, |this, cx| {
+                        this.page = 0;
+                        this.editing = false;
+                        this.book_detail_open = false;
+                        this.nav.history.clear();
+                        this.prefs.language = language.into();
+                        this.prefs.scale = scale;
+                        configure_theme(&this.prefs, Some(window), cx);
+                        cx.notify();
+                    })
+                });
+                cx.run_until_parked();
+                let baseline = cx.debug_bounds("primary-nav").unwrap();
+                let selectors = [
+                    "primary-nav-0",
+                    "primary-nav-1",
+                    "primary-nav-2",
+                    "primary-nav-4",
+                    "primary-nav-3",
+                ];
+                let buttons: Vec<_> = selectors
+                    .iter()
+                    .map(|selector| cx.debug_bounds(selector).unwrap())
+                    .collect();
+                for (page, detail, editing, returning) in [
+                    (1, false, false, false),
+                    (2, false, false, false),
+                    (2, true, false, false),
+                    (2, true, true, false),
+                    (3, false, false, false),
+                    (4, false, false, false),
+                    (0, false, false, true),
+                ] {
+                    cx.update(|_, cx| {
+                        view.update(cx, |this, cx| {
+                            this.page = page;
+                            this.book_detail_open = detail;
+                            this.editing = editing;
+                            this.nav.history = if returning {
+                                vec![(
+                                    "pneumonoultramicroscopicsilicovolcanoconiosis".into(),
+                                    0,
+                                    Value::Null,
+                                )]
+                            } else {
+                                vec![]
+                            };
+                            cx.notify();
+                        })
+                    });
+                    cx.run_until_parked();
+                    let nav = cx.debug_bounds("primary-nav").unwrap();
+                    assert_eq!(nav, baseline, "Navigation must stay fixed at {width}/{language}/{scale} page={page} detail={detail} editing={editing} returning={returning}");
+                    for (selector, original) in selectors.iter().zip(&buttons) {
+                        assert_eq!(
+                            cx.debug_bounds(selector).unwrap(),
+                            *original,
+                            "Menu button {selector} changed with page state"
+                        );
+                    }
+                    let heading = cx.debug_bounds("page-heading").unwrap();
+                    assert!(
+                        heading.right() <= nav.left(),
+                        "Title/return link must not push into navigation: {heading:?} {nav:?}"
+                    );
+                    if returning {
+                        let back = cx.debug_bounds("graph-back").unwrap();
+                        assert!(
+                            back.left() >= heading.left() && back.right() <= nav.left(),
+                            "Long graph return labels must stay inside the heading area: {back:?}"
+                        );
+                    } else if page == 2 && detail {
+                        let back = cx.debug_bounds("book-back").unwrap();
+                        assert!(
+                            back.left() >= heading.left() && back.right() <= nav.left(),
+                            "Vocabulary return action must stay inside the heading area: {back:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[gpui::test]
+fn compact_navigation_has_room_for_each_icon(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    cx.simulate_resize(size(px(600.), px(500.)));
+    cx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.page = 2;
+            this.book_detail_open = true;
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    let mut previous = None;
+    for selector in [
+        "primary-nav-0",
+        "primary-nav-1",
+        "primary-nav-2",
+        "primary-nav-4",
+        "primary-nav-3",
+    ] {
+        let bounds = cx.debug_bounds(selector).unwrap();
+        assert!(
+            bounds.size.width >= px(32.),
+            "Icon button {selector} is squeezed: {bounds:?}"
+        );
+        if let Some(right) = previous {
+            assert!(bounds.left() >= right + px(3.));
+        }
+        previous = Some(bounds.right());
+    }
+}

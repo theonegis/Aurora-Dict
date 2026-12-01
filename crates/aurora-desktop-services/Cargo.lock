@@ -70,7 +70,7 @@ dependencies = [
 
 [[package]]
 name = "aurora-desktop-services"
-version = "2.2.0"
+version = "3.0.0"
 dependencies = [
  "aurora-core",
  "aurora-sync",

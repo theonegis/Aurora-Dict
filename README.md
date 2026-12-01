@@ -1,4 +1,4 @@
-# Aurora Dict 2.2
+# Aurora Dict 3.0
 
 Aurora Dict 是一款为 Linux 用户而做、也同样适用于 macOS 与 Windows 的中英桌面词典。macOS 版本最低支持 macOS 15 Sequoia。
 
@@ -16,7 +16,15 @@ https://github.com/user-attachments/assets/c6b2e15c-7b0e-4599-8178-a265ff665b6c
 
 [下载桌面版](https://github.com/theonegis/Aurora-Dict/releases/latest) · **[Android / iOS 下载与安装教程](MOBILE-INSTALL.md)**
 
-移动版与桌面版共用 **v2.2.0** Release。Android 提供可直接安装的 APK；iOS 提供需自行签名的 IPA，请先阅读教程。移动端仅发布编译好的安装包，不在此仓库上传移动端源码。
+桌面版当前为 **3.0.0**。移动版安装包继续从 [v2.2.0 Release](https://github.com/theonegis/Aurora-Dict/releases/tag/v2.2.0) 下载，支持与桌面 3.0 同步。Android 提供可直接安装的 APK；iOS 提供需自行签名的 IPA，请先阅读教程。移动端仅发布编译好的安装包，不在此仓库上传移动端源码。
+
+## 桌面 3.0 更新
+
+- 桌面改用 GPUI 原生渲染，继续使用共享 Rust 业务核心和 llama.cpp 本地推理引擎。
+- 顶部主导航在查询、生词详情、编辑和返回状态下保持一致，优化字号、候选框接缝与按钮间距。
+- 生词本默认展示汇总卡片，点击后进入完整详情；保留 Markdown 编辑、右键操作、双击编辑和 Del 删除确认。
+- 模型名称和安装状态同行展示，下载、加载、删除按钮固定在右侧，继续支持断点续传。
+- 保留离线查词、AI 翻译与复习、记忆图谱、SQLite 文件迁移和无需账号的局域网同步。
 
 ## 特性
 
