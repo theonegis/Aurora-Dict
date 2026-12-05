@@ -488,7 +488,7 @@ dependencies = [
 
 [[package]]
 name = "aurora-desktop-services"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "aurora-core",
  "aurora-sync",
@@ -504,7 +504,7 @@ dependencies = [
 
 [[package]]
 name = "aurora-gpui"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "aurora-desktop-services",
  "block",

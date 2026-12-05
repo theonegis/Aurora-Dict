@@ -288,12 +288,18 @@ impl Desktop {
         subscriptions.push(cx.observe_window_activation(window, |_, window, _| {
             window_chrome::after_native_layout(window);
         }));
-        subscriptions.push(cx.observe_window_bounds(window, |this, window, cx| {
+        // On Wayland, resizing in response to a configure can leave the GPUI
+        // viewport smaller than the compositor-managed window.
+        #[cfg(target_os = "linux")]
+        let enforce_width_limit = gpui::guess_compositor() != "Wayland";
+        #[cfg(not(target_os = "linux"))]
+        let enforce_width_limit = true;
+        subscriptions.push(cx.observe_window_bounds(window, move |this, window, cx| {
             window_chrome::after_native_layout(window);
             let bounds = window.bounds();
             let width = f32::from(bounds.size.width).clamp(600.0, 800.0);
             let height = f32::from(bounds.size.height).max(500.0);
-            if f32::from(bounds.size.width) > 800.0 {
+            if enforce_width_limit && f32::from(bounds.size.width) > 800.0 {
                 window.resize(size(px(width), px(height)));
             }
             if (this.prefs.width - width).abs() > 1.0 || (this.prefs.height - height).abs() > 1.0 {
@@ -1937,6 +1943,9 @@ fn open_desktop(services: AppHandle, prefs_path: PathBuf, cx: &mut App) {
         .open_window(
             WindowOptions {
                 show: false,
+                // Match aurora-dict.desktop so Linux docks can group the window with its launcher.
+                #[cfg(target_os = "linux")]
+                app_id: Some("aurora-dict".into()),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Aurora Dict".into()),
                     traffic_light_position: Some(point(px(12.), px(17.))),
