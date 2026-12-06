@@ -6,6 +6,7 @@
 mod assets;
 mod audio;
 mod diagnostics;
+mod scroll_overlay;
 mod views;
 mod window_chrome;
 use aurora_desktop_services::{dispatch, AppHandle};

@@ -1402,3 +1402,188 @@ fn compact_navigation_has_room_for_each_icon(cx: &mut TestAppContext) {
         previous = Some(bounds.right());
     }
 }
+
+#[gpui::test]
+fn scrolled_suggestions_cannot_cover_or_intercept_the_header(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    wait(&view, cx, "book");
+    cx.simulate_resize(size(px(650.), px(700.)));
+    cx.update(|window, cx| view.update(cx, |this, cx| {
+        this.nav.query = "hefty".into();
+        this.nav.result = json!({"entries": (0..12).map(|_| json!({"word":"hefty","translation":"庞大的；沉重的"})).collect::<Vec<_>>()});
+        this.prefs.enabled_sources = vec![0];
+        this.input.update(cx, |input, cx| input.focus(window, cx));
+        this.suggestions = vec!["heftily".into(), "heftiness".into()];
+        this.service_fixtures.insert("lookup_local".into(), json!({"entries":[{"word":"heftily"}]}));
+        cx.notify();
+    }));
+    cx.run_until_parked();
+    let viewport = cx.debug_bounds("page-scroll").unwrap();
+    cx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.page_scroll.set_offset(point(px(0.), px(-120.)));
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    let popup = cx.debug_bounds("suggestion-popup").unwrap();
+    let hidden_row = point(popup.left() + px(50.), popup.top() + px(18.));
+    assert!(
+        hidden_row.y < viewport.top() && hidden_row.y > px(48.),
+        "Exercise the scrolled candidate over the fixed header: {popup:?} {viewport:?}"
+    );
+    cx.simulate_click(hidden_row, Modifiers::none());
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        assert_eq!(
+            view.read(cx).nav.query,
+            "hefty",
+            "A candidate outside the scroll viewport must not receive header clicks"
+        )
+    });
+}
+
+struct OverlayMaskProbe {
+    viewport: ScrollHandle,
+    samples: Rc<RefCell<Vec<(&'static str, Bounds<Pixels>, Bounds<Pixels>)>>>,
+}
+impl Render for OverlayMaskProbe {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let before = self.samples.clone();
+        let after = self.samples.clone();
+        div()
+            .v_flex()
+            .size_full()
+            .px(px(20.))
+            .child(div().h(px(100.)).flex_shrink_0())
+            .child(
+                div()
+                    .id("probe-viewport")
+                    .v_flex()
+                    .w(px(300.))
+                    .h(px(200.))
+                    .flex_shrink_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.viewport)
+                    .child(
+                        div()
+                            .relative()
+                            .h(px(800.))
+                            .flex_shrink_0()
+                            .w_full()
+                            .child(deferred(crate::scroll_overlay::scroll_overlay(
+                                &self.viewport,
+                                canvas(
+                                    move |bounds, window, _| {
+                                        before.borrow_mut().push((
+                                            "prepaint",
+                                            bounds,
+                                            window.content_mask().bounds,
+                                        ));
+                                    },
+                                    move |bounds, _, window, _| {
+                                        after.borrow_mut().push((
+                                            "paint",
+                                            bounds,
+                                            window.content_mask().bounds,
+                                        ));
+                                        window.paint_quad(outline(
+                                            bounds.dilate(px(3.)),
+                                            rgb(0x008080),
+                                            BorderStyle::default(),
+                                        ));
+                                    },
+                                )
+                                .absolute()
+                                .top(px(4.))
+                                .left_0()
+                                .w(px(60.))
+                                .h(px(60.)),
+                            ))),
+                    ),
+            )
+    }
+}
+
+#[gpui::test]
+fn deferred_overlays_keep_the_viewport_mask_during_hit_testing_and_paint(cx: &mut TestAppContext) {
+    let viewport = ScrollHandle::new();
+    let samples = Rc::new(RefCell::new(Vec::new()));
+    let records = samples.clone();
+    let handle = viewport.clone();
+    let (view, cx) = cx.add_window_view(move |_, _| OverlayMaskProbe {
+        viewport: handle,
+        samples: records,
+    });
+    for offset in [0., -80., -350.] {
+        samples.borrow_mut().clear();
+        viewport.set_offset(point(px(0.), px(offset)));
+        cx.update(|_, cx| view.update(cx, |_, cx| cx.notify()));
+        cx.run_until_parked();
+        let records = samples.borrow();
+        assert!(records.iter().any(|(phase, _, _)| *phase == "prepaint"));
+        assert!(records.iter().any(|(phase, _, _)| *phase == "paint"));
+        for (phase, bounds, mask) in records.iter() {
+            assert_eq!(
+                mask.top(),
+                px(100.),
+                "Deferred {phase} escaped above the content area at scroll {offset}"
+            );
+            assert_eq!(
+                mask.bottom(),
+                px(300.),
+                "Deferred {phase} escaped below the content area at scroll {offset}"
+            );
+            assert!(
+                mask.left() <= bounds.left() - px(3.),
+                "Keep horizontal room for the focus halo"
+            );
+            if offset == 0. {
+                assert!(
+                    bounds.top() - px(3.) >= mask.top(),
+                    "Focus halo should remain visible at the top of an unscrolled page"
+                );
+            }
+            if offset == -350. {
+                assert!(bounds.intersect(mask).is_empty());
+            }
+        }
+    }
+}
+
+#[gpui::test]
+fn suggestions_fit_small_windows_and_the_last_candidate_remains_reachable(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    wait(&view, cx, "book");
+    cx.simulate_resize(size(px(600.), px(500.)));
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.prefs.enabled_sources = vec![0];
+            this.input.update(cx, |input, cx| input.focus(window, cx));
+            this.suggestions = (0..10).map(|i| format!("candidate-{i}")).collect();
+            this.service_fixtures.insert(
+                "lookup_local".into(),
+                json!({"entries":[{"word":"candidate-9"}]}),
+            );
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    let viewport = cx.debug_bounds("page-scroll").unwrap();
+    let popup = cx.debug_bounds("suggestion-popup").unwrap();
+    assert!(
+        popup.bottom() <= viewport.bottom(),
+        "Suggestions must fit above the fixed footer: {popup:?} {viewport:?}"
+    );
+    cx.simulate_event(ScrollWheelEvent {
+        position: popup.center(),
+        delta: ScrollDelta::Pixels(point(px(0.), px(-500.))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    let last = cx.debug_bounds("suggestion-row-9").unwrap().center();
+    assert!(popup.contains(&last), "The final candidate must be reachable by scrolling the dropdown: popup={popup:?}, last={last:?}");
+    cx.simulate_click(last, Modifiers::none());
+    cx.run_until_parked();
+    cx.update(|_, cx| assert_eq!(view.read(cx).nav.query, "candidate-9"));
+}

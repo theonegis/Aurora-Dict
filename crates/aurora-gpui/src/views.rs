@@ -1,4 +1,5 @@
 use super::*;
+use crate::scroll_overlay::scroll_overlay;
 use aurora_gpui::preferences::SOURCE_NAMES;
 use gpui_component::menu::{ContextMenuExt, DropdownMenu, PopupMenuItem};
 use gpui_component::{Disableable, Icon, Selectable, Sizable};
@@ -495,9 +496,16 @@ impl Desktop {
         let sources = self.prefs.source_order.clone();
         let suggestions_visible = self.prefs.suggestions && !self.suggestions.is_empty();
         let ring_color = self.soft_accent();
-        let suggestion_extent = 60. + (self.suggestions.len().min(10) as f32 * 34. + 1.).min(340.);
+        // Reserve the 60px search field and a 4px halo gutter at both ends.
+        let popup_height =
+            (self.page_scroll.bounds().size.height - px(68.) - self.page_scroll.offset().y)
+                .clamp(px(34.), px(340.));
+        let suggestion_extent =
+            60. + (self.suggestions.len().min(10) as f32 * 34. + 1.).min(f32::from(popup_height));
         let mut content = div()
             .v_flex()
+            // Keep the halo inside the viewport at the top of an unscrolled page.
+            .pt(px(4.))
             .gap(px(12.))
             .child(
                 div()
@@ -554,7 +562,8 @@ impl Desktop {
                             || self.input.read(cx).focus_handle(cx).is_focused(window),
                         |d| {
                             d.child(
-                                deferred(
+                                deferred(scroll_overlay(
+                                    &self.page_scroll,
                                     canvas(
                                         |_, _, _| (),
                                         move |bounds, _, window, _| {
@@ -580,16 +589,18 @@ impl Desktop {
                                             60.
                                         },
                                     )),
-                                )
+                                ))
                                 .with_priority(0),
                             )
                         },
                     )
                     .when(suggestions_visible, |d| {
                         d.child(
-                            deferred(
+                            deferred(scroll_overlay(
+                                &self.page_scroll,
                                 div()
                                     .id("suggestion-popup")
+                                    .occlude()
                                     .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                                         this.dismiss_suggestions();
                                         cx.notify();
@@ -602,7 +613,7 @@ impl Desktop {
                                     .left(px(-1.))
                                     .right(px(-1.))
                                     .v_flex()
-                                    .max_h(px(340.))
+                                    .max_h(popup_height)
                                     .overflow_y_scroll()
                                     .bg(self.surface(0.98))
                                     .rounded_b(px(14.))
@@ -614,6 +625,9 @@ impl Desktop {
                                             let word = s.clone();
                                             div()
                                                 .id(("suggest", i))
+                                                .debug_selector(move || {
+                                                    format!("suggestion-row-{i}")
+                                                })
                                                 .h_flex()
                                                 .h(px(34.))
                                                 .flex_shrink_0()
@@ -637,7 +651,7 @@ impl Desktop {
                                                 .into_any_element()
                                         },
                                     )),
-                            )
+                            ))
                             .with_priority(0),
                         )
                     }),
