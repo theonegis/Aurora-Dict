@@ -1587,3 +1587,72 @@ fn suggestions_fit_small_windows_and_the_last_candidate_remains_reachable(cx: &m
     cx.run_until_parked();
     cx.update(|_, cx| assert_eq!(view.read(cx).nav.query, "candidate-9"));
 }
+
+#[gpui::test]
+fn resize_notifications_never_force_a_second_resize(cx: &mut TestAppContext) {
+    let (_dir, _view, cx) = setup(cx);
+    // The test platform has no native constraints. Notifications must only
+    // observe the supplied size, even if it exceeds the real OS tracking limit.
+    for (width, height) in [(790., 700.), (801., 710.), (850., 720.), (640., 650.)] {
+        let requested = size(px(width), px(height));
+        cx.simulate_resize(requested);
+        cx.run_until_parked();
+        cx.update(|window, _| {
+            assert_eq!(
+                window.bounds().size,
+                requested,
+                "A resize notification must never resize the native window again"
+            );
+            assert_eq!(
+                window.viewport_size(),
+                requested,
+                "Native size and rendered viewport must stay in agreement"
+            );
+        });
+    }
+}
+
+#[gpui::test]
+fn continuous_resizing_saves_only_the_latest_size_after_idle(cx: &mut TestAppContext) {
+    let (dir, view, cx) = setup(cx);
+    let file = dir.path().join("prefs.json");
+    cx.update(|_, cx| view.read(cx).prefs.save(&file).unwrap());
+    let original = std::fs::read(&file).unwrap();
+    cx.simulate_resize(size(px(660.), px(720.)));
+    cx.run_until_parked();
+    assert_eq!(
+        std::fs::read(&file).unwrap(),
+        original,
+        "Do not write preferences during every drag event"
+    );
+    cx.executor().advance_clock(Duration::from_millis(300));
+    cx.run_until_parked();
+    cx.simulate_resize(size(px(730.), px(810.)));
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_millis(300));
+    cx.run_until_parked();
+    assert_eq!(
+        std::fs::read(&file).unwrap(),
+        original,
+        "A newer drag event must restart the idle delay"
+    );
+    cx.executor().advance_clock(Duration::from_millis(250));
+    cx.run_until_parked();
+    let saved = aurora_gpui::preferences::Preferences::load(&file);
+    assert_eq!((saved.width, saved.height), (730., 810.));
+}
+
+#[gpui::test]
+fn closing_before_resize_idle_flushes_the_latest_dimensions(cx: &mut TestAppContext) {
+    let (dir, view, cx) = setup(cx);
+    wait(&view, cx, "book");
+    let file = dir.path().join("prefs.json");
+    cx.update(|_, cx| view.read(cx).prefs.save(&file).unwrap());
+    cx.simulate_resize(size(px(730.), px(810.)));
+    cx.run_until_parked();
+    assert_eq!(Preferences::load(&file).width, 650.);
+    assert!(cx.simulate_close());
+    cx.run_until_parked();
+    let saved = Preferences::load(&file);
+    assert_eq!((saved.width, saved.height), (730., 810.));
+}

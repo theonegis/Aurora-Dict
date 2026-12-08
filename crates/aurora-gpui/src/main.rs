@@ -9,11 +9,13 @@ mod diagnostics;
 mod scroll_overlay;
 mod views;
 mod window_chrome;
+mod window_constraints;
 use aurora_desktop_services::{dispatch, AppHandle};
 use aurora_gpui::{
     model::{quiz_queue, Navigation},
     preferences::{Preferences, MODELS, SOURCES},
     query_cache::QueryCache,
+    window_size,
 };
 use gpui::{prelude::*, *};
 use gpui_component::{
@@ -45,6 +47,7 @@ struct LookupRequest {
 struct Desktop {
     services: AppHandle,
     _native_chrome: window_chrome::Observer,
+    _resize_limits: window_constraints::Observer,
     runtime: Arc<tokio::runtime::Runtime>,
     audio: Arc<audio::Audio>,
     tx: mpsc::Sender<Reply>,
@@ -69,6 +72,8 @@ struct Desktop {
     scale_slider: Entity<gpui_component::slider::SliderState>,
     prefs: Preferences,
     prefs_path: PathBuf,
+    resize_save_task: Option<Task<()>>,
+    resize_save_pending: bool,
     page: usize,
     page_scroll: ScrollHandle,
     nav: Navigation,
@@ -289,24 +294,25 @@ impl Desktop {
         subscriptions.push(cx.observe_window_activation(window, |_, window, _| {
             window_chrome::after_native_layout(window);
         }));
-        // On Wayland, resizing in response to a configure can leave the GPUI
-        // viewport smaller than the compositor-managed window.
-        #[cfg(target_os = "linux")]
-        let enforce_width_limit = gpui::guess_compositor() != "Wayland";
-        #[cfg(not(target_os = "linux"))]
-        let enforce_width_limit = true;
-        subscriptions.push(cx.observe_window_bounds(window, move |this, window, cx| {
+        subscriptions.push(cx.observe_window_bounds(window, |this, window, cx| {
             window_chrome::after_native_layout(window);
-            let bounds = window.bounds();
-            let width = f32::from(bounds.size.width).clamp(600.0, 800.0);
-            let height = f32::from(bounds.size.height).max(500.0);
-            if enforce_width_limit && f32::from(bounds.size.width) > 800.0 {
-                window.resize(size(px(width), px(height)));
+            // Observe only: a corrective resize here fights the OS drag loop.
+            if window.is_maximized() || window.is_fullscreen() {
+                return;
             }
+            let bounds = window.bounds().size;
+            let (width, height) =
+                window_size::clamp(f32::from(bounds.width), f32::from(bounds.height));
             if (this.prefs.width - width).abs() > 1.0 || (this.prefs.height - height).abs() > 1.0 {
                 this.prefs.width = width;
                 this.prefs.height = height;
-                this.persist(cx);
+                this.resize_save_pending = true;
+                this.resize_save_task = Some(cx.spawn_in(window, async move |view, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(500))
+                        .await;
+                    let _ = view.update_in(cx, |this, _, cx| this.flush_resize_preferences(cx));
+                }));
             }
         }));
         cx.spawn_in(window, async move |entity, cx| loop {
@@ -325,6 +331,7 @@ impl Desktop {
         window.on_window_should_close(cx, move |window, cx| {
             let busy = closing
                 .update(cx, |this, cx| {
+                    this.flush_resize_preferences(cx);
                     if this.pending.contains("save") {
                         this.error = "正在保存，请稍候。".into();
                         cx.notify();
@@ -401,6 +408,7 @@ impl Desktop {
             .unwrap_or(false);
         let mut this = Self {
             _native_chrome: window_chrome::observe(window),
+            _resize_limits: window_constraints::observe(window),
             services,
             runtime,
             audio: Arc::new(audio::Audio::default()),
@@ -426,6 +434,8 @@ impl Desktop {
             scale_slider,
             prefs,
             prefs_path,
+            resize_save_task: None,
+            resize_save_pending: false,
             page: 0,
             page_scroll: ScrollHandle::new(),
             nav: Navigation {
@@ -540,10 +550,23 @@ impl Desktop {
         if !self.prefs.suggestions {
             self.dismiss_suggestions();
         }
-        if let Err(e) = self.prefs.save(&self.prefs_path) {
-            self.error = format!("设置保存失败：{e}");
+        match self.prefs.save(&self.prefs_path) {
+            Ok(()) => self.resize_save_pending = false,
+            Err(e) => self.error = format!("设置保存失败：{e}"),
         }
         cx.notify();
+    }
+    fn flush_resize_preferences(&mut self, cx: &mut Context<Self>) {
+        if !self.resize_save_pending {
+            return;
+        }
+        match self.prefs.save(&self.prefs_path) {
+            Ok(()) => self.resize_save_pending = false,
+            Err(e) => {
+                self.error = format!("设置保存失败：{e}");
+                cx.notify();
+            }
+        }
     }
     fn dismiss_suggestions(&mut self) {
         self.suggestions.clear();
@@ -1490,6 +1513,7 @@ impl Desktop {
         }
     }
     fn close_requested(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.flush_resize_preferences(cx);
         if self.pending.contains("save") {
             self.error = "正在保存，请稍候。".into();
             cx.notify();
@@ -1670,6 +1694,9 @@ impl Desktop {
 }
 impl Drop for Desktop {
     fn drop(&mut self) {
+        if self.resize_save_pending {
+            let _ = self.prefs.save(&self.prefs_path);
+        }
         self.audio.cancel();
         if !self.dirty {
             let _ = std::fs::remove_file(self.recovery_path());
@@ -1887,6 +1914,7 @@ fn confirm_quit(cx: &mut App) {
     };
     let state = view
         .update(cx, |this, cx| {
+            this.flush_resize_preferences(cx);
             if this.pending.contains("save") {
                 this.error = "正在保存，请稍候。".into();
                 cx.notify();
@@ -1963,7 +1991,10 @@ fn open_desktop(services: AppHandle, prefs_path: PathBuf, cx: &mut App) {
                     size(px(prefs.width), px(prefs.height)),
                     cx,
                 ))),
-                window_min_size: Some(size(px(600.), px(500.))),
+                window_min_size: Some(size(
+                    px(window_size::MIN_WIDTH),
+                    px(window_size::MIN_HEIGHT),
+                )),
                 ..Default::default()
             },
             move |window, cx| {

@@ -12,7 +12,7 @@ cargo run --locked --manifest-path crates/aurora-gpui/Cargo.toml
 
 开发测试应设置 `AURORA_DATA_DIR` 为临时目录。未设置时沿用 `com.aurora.dictionary` 数据目录、现有 SQLite 生词本和模型文件。原生显示配置与查询缓存另存为 `gpui-preferences.json`、`gpui-query-cache.json`。macOS 会读取原 WebKit 显示配置；Windows/Linux 首次使用原生显示默认值，可在设置调整。三平台原 WebView 查询缓存均可重新生成。
 
-默认 650×700，最小 600×500，最大宽度 800；记住调整后的尺寸。支持 macOS 15+、Windows x64、Linux x64。
+默认 650×700。Windows 与 macOS 使用系统原生约束，拖动范围为 600×500 至 800×1000（逻辑像素）；Linux 保留合成器的缩放行为。尺寸变化通知只记录结果，停止拖动 500 ms 后保存尺寸，关闭或退出前补写。支持 macOS 15+、Windows x64、Linux x64。
 
 ## 页面与交互
 

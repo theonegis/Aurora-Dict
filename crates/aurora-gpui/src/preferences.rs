@@ -1,4 +1,5 @@
 //! Native preference file. Existing vocabulary files are owned by the shared service.
+use crate::window_size;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 pub const SOURCES: [&str; 5] = [
@@ -62,8 +63,8 @@ impl Default for Preferences {
             }
             .into(),
             scale: 1.0,
-            width: 650.0,
-            height: 700.0,
+            width: window_size::DEFAULT_WIDTH,
+            height: window_size::DEFAULT_HEIGHT,
             suggestions: true,
             cache_limit: 100,
             quiz_count: 10,
@@ -112,16 +113,7 @@ impl Preferences {
         } else {
             1.0
         };
-        value.width = if value.width.is_finite() {
-            value.width.clamp(600.0, 800.0)
-        } else {
-            650.0
-        };
-        value.height = if value.height.is_finite() {
-            value.height.max(500.0)
-        } else {
-            700.0
-        };
+        (value.width, value.height) = window_size::clamp(value.width, value.height);
         value.quiz_count = value.quiz_count.clamp(1, 50);
         if ![50, 100, 200, 500].contains(&value.cache_limit) {
             value.cache_limit = 100;
@@ -147,8 +139,7 @@ impl Preferences {
         } else {
             1.
         };
-        self.width = (width as f32 / scale).clamp(600., 800.);
-        self.height = (height as f32 / scale).max(500.);
+        (self.width, self.height) = window_size::clamp(width as f32 / scale, height as f32 / scale);
         true
     }
     pub fn save(&self, path: &Path) -> Result<(), String> {
@@ -183,5 +174,22 @@ mod tests {
         let mut prefs = Preferences::default();
         assert!(prefs.restore_legacy_size(&file, 2.));
         assert_eq!((prefs.width, prefs.height), (800., 720.));
+    }
+}
+
+#[cfg(test)]
+mod window_limit_tests {
+    use super::*;
+    #[test]
+    fn saved_and_legacy_dimensions_respect_both_maximums() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefs_file = dir.path().join("prefs.json");
+        std::fs::write(&prefs_file, r#"{"width":730,"height":2400}"#).unwrap();
+        let mut prefs = Preferences::load(&prefs_file);
+        assert_eq!((prefs.width, prefs.height), (730., 1000.));
+        let legacy = dir.path().join(".window-state.json");
+        std::fs::write(&legacy, r#"{"main":{"width":1460,"height":2400}}"#).unwrap();
+        assert!(prefs.restore_legacy_size(&legacy, 2.));
+        assert_eq!((prefs.width, prefs.height), (730., 1000.));
     }
 }

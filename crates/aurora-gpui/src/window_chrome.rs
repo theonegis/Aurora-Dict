@@ -27,7 +27,7 @@ mod native {
     use block::ConcreteBlock;
     use cocoa::{
         base::{id, nil},
-        foundation::{NSAutoreleasePool, NSString},
+        foundation::{NSAutoreleasePool, NSSize, NSString},
     };
     use objc::{class, msg_send, sel, sel_impl};
 
@@ -39,6 +39,9 @@ mod native {
         // the posting thread; these window layout notifications are main-thread.
         // The callback captures no window or entity, so it creates no cycle.
         unsafe {
+            use aurora_gpui::window_size::{MIN_WIDTH, MIN_HEIGHT, MAX_WIDTH, MAX_HEIGHT};
+            let _: () = msg_send![native, setContentMinSize:NSSize::new(MIN_WIDTH as f64, MIN_HEIGHT as f64)];
+            let _: () = msg_send![native, setContentMaxSize:NSSize::new(MAX_WIDTH as f64, MAX_HEIGHT as f64)];
             let center: id = msg_send![class!(NSNotificationCenter), defaultCenter];
             let mut tokens = vec![];
             for name in [
