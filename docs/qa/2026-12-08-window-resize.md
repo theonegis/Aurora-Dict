@@ -25,4 +25,6 @@
 
 Windows 生产钩子和专用测试已通过 `x86_64-pc-windows-msvc` 交叉类型检查。独立测试入口为 `tests/window-resize`：Windows 上额外创建隐藏原生窗口，查询真实尺寸约束、验证重复查询不改变窗口大小及钩子清理。Actions 在 GPU 构建前运行这组测试；本机的交叉检查不等同于 Windows 实机拖动视觉检查。
 
+首次 Windows CI 在加载测试进程时报告 `0xc0000139 / STATUS_ENTRYPOINT_NOT_FOUND`，尚未执行测试。原因是 `GetWindowSubclass` 等原生 API 需要通过可执行文件 manifest 选择 Common Controls v6。正式程序和独立测试入口现共用同一构建辅助模块，向 MSVC 链接器声明并嵌入该依赖，确保两者加载相同的 Windows 原生组件版本。
+
 测试全程后台执行，不激活本机窗口、不注入系统鼠标键盘、不播放音视频。日志目录：`/private/tmp/aurora-window-resize-20261208/`。提交仅包含本次修复、测试与说明，保留 `config/locales.json` 的既有本地改动。

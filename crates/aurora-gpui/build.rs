@@ -1,4 +1,8 @@
+#[path = "build_support/windows_manifest.rs"]
+mod windows_manifest;
+
 fn main() {
+    windows_manifest::configure_windows_manifest();
     #[cfg(windows)]
     {
         // GPUI loads icon resource 1 for its native Windows window. This build
