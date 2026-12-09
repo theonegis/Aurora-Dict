@@ -80,7 +80,7 @@ python3 scripts/package-gpui.py --target x86_64-unknown-linux-gnu \
 
 ## CI、版本与清理
 
-`crates/aurora-gpui/Cargo.toml` 是桌面版本来源，与 `aurora-desktop-services` 版本保持一致。相关提交运行四个平台的测试与安装包构建；正式发布使用与源码版本匹配的新标签，所有五个桌面安装包齐全后发布草稿。已发布标签保持原样。历史 macOS 补发流程会从指定标签取出该版本自己的旧构建文件。
+`crates/aurora-gpui/Cargo.toml` 是桌面版本来源，与 `aurora-desktop-services` 版本保持一致。相关提交运行四个平台的测试与安装包构建；正式发布使用与源码版本匹配的新标签，所有五个桌面安装包齐全后发布草稿。已发布标签保持原样。macOS 补发流程仅支持 GPUI 标签，核对版本、标签源码和草稿状态后构建；历史版本可从 Git 标签取回当时的源码与工作流。
 
 打包器自动删除暂存目录。保存所需安装包后可执行下列命令清理编译缓存；AI 引擎文件可保留供下一次构建使用：
 

@@ -99,7 +99,7 @@ python3 scripts/package-gpui.py --target aarch64-apple-darwin \
 
 以上为 Apple Silicon 示例；各目标需在对应系统构建。macOS 打包需 `codesign` 和 `hdiutil`；Windows 需 NSIS；Linux 需 `dpkg-deb` 和 RPM 工具。Linux 安装包同时声明系统文件选择器所需的桌面门户及 GTK 后端依赖，支持生词本文件选择和导入导出。临时打包目录自动清理，安装器保留在指定输出目录。
 
-[原生桌面检查](.github/workflows/gpui-check.yml)在相关提交后构建四个平台，提供预览安装包。也可手动运行[离线 AI 安装包流程](.github/workflows/build-offline-ai.yml)，使用同一套原生构建配置。推送与代码版本一致的新 Git tag 后，[发布工作流](.github/workflows/release.yml)先创建草稿 Release，只有五种安装包全部构建成功才会公开发布；既有版本标签保持原样。手动重试发布时请选择对应标签，避免将新二进制附到旧版本源码。[macOS 补发流程](.github/workflows/recover-macos-release.yml)按标签识别 GPUI 或历史 Tauri 实现，仅向尚未发布的草稿补充安装包。
+[原生桌面检查](.github/workflows/gpui-check.yml)在相关提交后构建四个平台，提供预览安装包。也可手动运行[离线 AI 安装包流程](.github/workflows/build-offline-ai.yml)，使用同一套原生构建配置。推送与代码版本一致的新 Git tag 后，[发布工作流](.github/workflows/release.yml)先创建草稿 Release，只有五种安装包全部构建成功才会公开发布；既有版本标签保持原样。手动重试发布时请选择对应标签，避免将新二进制附到旧版本源码。[macOS 补发流程](.github/workflows/recover-macos-release.yml)仅构建指定标签中的 GPUI 工程，核对版本与源码后向未发布的草稿补充安装包。
 
 - macOS ARM64 与 x64 `.dmg`；
 - Windows x64 NSIS `.exe`；

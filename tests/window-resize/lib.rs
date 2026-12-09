@@ -9,3 +9,6 @@ pub mod window_size;
 #[cfg(windows)]
 #[path = "../../crates/aurora-gpui/src/window_constraints/windows.rs"]
 mod windows;
+
+#[cfg(windows)]
+mod resource_tests;

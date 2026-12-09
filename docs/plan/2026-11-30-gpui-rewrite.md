@@ -147,8 +147,10 @@ GitHub runner 标签按官方 [actions/runner-images 清单](https://github.com/
 
 资源独立：词库与许可证迁至根 `resources/`，图标迁至 `assets/icons/`，支持作者图片迁至 `assets/support/`，忽略提交的引擎迁至 `binaries/`。打包、运行查找、服务示例、LFS、CI、README 和 BUILD 已同步更新。Flutter 引用的 `crates/aurora-core` 路径保持原样，未修改或上传 Flutter 源码。
 
-退役范围：`src/`、`src-tauri/`、根 npm/Vite/TypeScript 配置、旧浏览器回归和依赖旧 Tauri CLI 的图标脚本；历史标签可从 Git 恢复。补发工作流保留按历史标签检出的旧构建分支。Windows 资源编译辅助包 `tauri-winres` 仅嵌入图标与版本，不引入 Tauri 运行时。
+退役范围：`src/`、`src-tauri/`、根 npm/Vite/TypeScript 配置、旧浏览器回归和依赖旧 Tauri CLI 的图标脚本；历史标签可从 Git 恢复。补发工作流在 2026-12-09 清理后仅支持 GPUI 标签；历史版本可检出相应旧标签中的工作流。Windows 图标与版本信息由独立的 `winresource` 资源编译器生成，已移除原先的 Tauri 资源辅助依赖。
 
 数据兼容：三平台沿用 SQLite 词本、模型和原窗口尺寸；macOS 额外只读导入原 WebKit 显示设置。Windows/Linux 的旧 WebView 显示偏好首次采用原生默认值，可在设置重新调整；查询缓存可重建。
 
 删除旧代码后重新执行，后台回归通过统计为 14 原生库 + 44 UI、41 服务、28 核心/同步、4 打包，共 131 项；额外运行上游 xattr 5 项。最终 APP 和 DMG 的版本、macOS 15 要求、ARM64 架构、签名、只读挂载与资源一致性均已通过；从最终安装目录实际查词、建议、收藏和 SQLite 导入导出再次通过。执行日志、安装包与 SHA-256 保存在最终验收目录。源码备份另存于本机忽略提交的 `docs/archive/tauri-working-copy-before-retirement.tar.gz`，原有未提交差异补丁同目录保留。真实 macOS 最小化恢复的五轮实测记录见上节；锁屏下的测试窗口验收不替代物理屏幕合成检查。
+
+2026-12-09 清理补充：迁移前工作副本与未提交补丁已校验 SHA-256 后移到工程外 `../RustDict-legacy-archive/2026-12-09/`。旧 TypeScript 审查配置和补发流程的 Node/Tauri 分支已移除；Windows 图标/版本资源编译器改为独立的 `winresource`。

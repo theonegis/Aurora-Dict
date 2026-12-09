@@ -14,7 +14,8 @@ on:
       - '.github/workflows/gpui-check.yml'
       - 'scripts/package-gpui.py'
       - 'scripts/prepare-llama-sidecar.sh'
-      - 'tests/test_gpui_packaging.py'
+      - 'tests/test_gpui_*.py'
+      - '.github/workflows/recover-macos-release.yml'
       - 'tests/window-resize/**'
   pull_request:
     paths:
@@ -29,7 +30,8 @@ on:
       - '.github/workflows/gpui-check.yml'
       - 'scripts/package-gpui.py'
       - 'scripts/prepare-llama-sidecar.sh'
-      - 'tests/test_gpui_packaging.py'
+      - 'tests/test_gpui_*.py'
+      - '.github/workflows/recover-macos-release.yml'
       - 'tests/window-resize/**'
   workflow_dispatch:
     inputs:
@@ -100,8 +102,8 @@ jobs:
           choco install nsis -y --no-progress
           "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Check installer file layouts and uninstall safety
-        run: python -B -m unittest discover -s tests -p test_gpui_packaging.py -v
-      - name: Test Windows native resize constraints without a GPU window
+        run: python -B -m unittest discover -s tests -p 'test_gpui_*.py' -v
+      - name: Test Windows native resources and resize constraints without a GPU window
         if: runner.os == 'Windows'
         run: cargo test --locked --manifest-path tests/window-resize/Cargo.toml
       - name: Test independent desktop services
