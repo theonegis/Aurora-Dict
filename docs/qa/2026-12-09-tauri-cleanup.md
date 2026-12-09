@@ -16,6 +16,12 @@
 - 打包和发布流程：11 项 Python 测试通过，包括真实 NSIS 安装脚本编译及 6 项发布保护用例。
 - 两个工作流的 actionlint 检查通过。
 - 独立窗口尺寸测试：macOS 上 2 项通过；Windows MSVC 目标的测试代码交叉编译检查通过。
-- 活跃 Cargo 清单和锁文件中已无 Tauri 依赖。Windows 的图标、版本资源实际嵌入由 GitHub Windows runner 运行测试验证。
+- 活跃 Cargo 清单和锁文件中已无 Tauri 依赖。
 
-以上界面检查均在后台执行，未激活桌面窗口，未播放音视频。Windows 原生运行结果以对应 GitHub Actions 任务为准。
+## Windows 原生验证
+
+[GitHub Actions 48253478088](https://github.com/theonegis/Aurora-Dict/actions/runs/48253478088) 使用提交 `a94f245`，Windows runner 上的资源及窗口尺寸验证步骤已通过，覆盖 5 项测试；打包与发布保护测试步骤也已通过。
+
+旧资源工具与链接器均嵌入 manifest，会导致 `CVT1100: duplicate resource`。更换工具后，同一原生测试程序成功链接并验证图标、版本字符串和 Common Controls v6 清单。完整 GPUI 编译及安装包任务仍由该运行继续执行。
+
+以上界面检查均在后台执行，未激活桌面窗口，未播放音视频。
