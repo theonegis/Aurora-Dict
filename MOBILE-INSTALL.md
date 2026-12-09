@@ -1,16 +1,18 @@
 # 极光字典移动版：下载与安装
 
-中文名 **极光字典**，英文名 **Aurora Dict**。移动版当前安装包为 **2.2.0**，兼容桌面 **3.0** 的局域网同步，移动安装包集中在[v2.2.0 Release](https://github.com/theonegis/Aurora-Dict/releases/tag/v2.2.0)。本仓库仅分发移动端编译产物，不包含 Flutter 移动端源码。
+中文名 **极光字典**，英文名 **Aurora Dict**。移动版当前安装包为 **3.0.1**，与桌面版同版本发布，移动安装包集中在 [v3.0.1 Release](https://github.com/theonegis/Aurora-Dict/releases/tag/v3.0.1)。本仓库仅分发移动端编译产物，不包含 Flutter 移动端源码。
 
 ## 下载安装包
 
 | 平台 | 下载 | 系统要求与安装方式 |
 | --- | --- | --- |
-| Android | [Android 通用安装包 APK](https://github.com/theonegis/Aurora-Dict/releases/download/v2.2.0/aurora-dict_2.2.0_android_universal.apk) | Android 7.0 及以上，64 位 ARM 或 x86_64；下载后安装 |
-| iPhone / iPad | [iOS 安装包 IPA（需自行签名）](https://github.com/theonegis/Aurora-Dict/releases/download/v2.2.0/aurora-dict_2.2.0_ios_arm64_unsigned.ipa) | iOS / iPadOS 15 及以上；借助 Windows 或 Mac 重新签名后安装 |
-| 文件校验 | [SHA-256 校验值](https://github.com/theonegis/Aurora-Dict/releases/download/v2.2.0/aurora-dict_2.2.0_mobile_SHA256SUMS.txt) | 用于确认下载文件完整 |
+| Android | [Android 通用安装包 APK](https://github.com/theonegis/Aurora-Dict/releases/download/v3.0.1/aurora-dict_3.0.1_android_universal.apk) | Android 7.0 及以上，64 位 ARM 或 x86_64；下载后安装 |
+| iPhone / iPad | [iOS 安装包 IPA（需自行签名）](https://github.com/theonegis/Aurora-Dict/releases/download/v3.0.1/aurora-dict_3.0.1_ios_arm64_unsigned.ipa) | iOS / iPadOS 15 及以上；借助 Windows 或 Mac 重新签名后安装 |
+| 文件校验 | [SHA-256 校验值](https://github.com/theonegis/Aurora-Dict/releases/download/v3.0.1/aurora-dict_3.0.1_mobile_SHA256SUMS.txt) | 用于确认下载文件完整 |
 
-两个平台原始包名均为 `cn.tzy.dict`，本次构建号为 `22000`。安装包内含完整 ECDICT 离线词库和本地 AI 推理引擎；AI 模型需在设置中另行下载。首次打开会初始化词库，请等待完成，无需联网下载词库。
+两个平台原始包名均为 `cn.tzy.dict`，本次构建号为 `30001`。安装包内含完整 ECDICT 离线词库和本地 AI 推理引擎；AI 模型需在设置中另行下载。首次打开会初始化词库，请等待完成，无需联网下载词库。
+
+本版已加入 iOS 左边缘侧滑返回与 Android 系统预测返回。iOS 从生词编辑页侧滑返回时保留未保存草稿；Android 遇到未保存修改时提供退出确认。
 
 ## Android：直接安装
 
@@ -45,11 +47,13 @@ cf83949216c65299e88cb6b0caa67c58055bc5c99dc08c89e5361a3ed585ab7c
 
 ### 签名有效期与更新
 
-免费账号侧载的 App 通常 **7 天到期**，需要在到期前通过 AltStore 的 **Refresh All** 续签；自动刷新依赖 AltStore、AltServer 及设备连接条件。免费账号同时激活的侧载 App 数量也有限制，详见 [AltStore 使用与刷新说明](https://faq.altstore.io/altstore-classic/your-altstore)。
+免费账号侧载的 App **7 天到期**，需要在到期前通过 AltStore 的 **Refresh All** 续签；自动刷新依赖 AltStore、AltServer 及设备连接条件。免费账号同时激活的侧载 App 数量也有限制，详见 [AltStore 使用与刷新说明](https://faq.altstore.io/altstore-classic/your-altstore)。
 
 更新时使用同一 Apple 账号、同一工具导入新版 IPA。签名工具可能为包名添加账号后缀；更换账号或安装工具可能造成另一份独立安装。更新前建议导出生词本。App 到期打不开时应先续签，而非直接删除。
 
 本次已验证 IPA 的 Release 构建、版本号、设备架构、离线词库和包结构；未替用户在 AltStore 中登录 Apple 账号，因此不同账号的侧载流程仍需使用者按上述步骤完成。
+
+iOS 桌面小组件共享生词本需要签名描述文件授权 App Groups。使用未授权该能力的签名时，小组件无法读取生词本；App 内查词、生词本和局域网同步可以照常使用。
 
 ## 与电脑同步生词本
 

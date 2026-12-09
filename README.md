@@ -16,7 +16,7 @@ https://github.com/user-attachments/assets/c6b2e15c-7b0e-4599-8178-a265ff665b6c
 
 [下载桌面版](https://github.com/theonegis/Aurora-Dict/releases/latest) · **[Android / iOS 下载与安装教程](MOBILE-INSTALL.md)**
 
-桌面版当前为 **3.0.1**。移动版安装包继续从 [v2.2.0 Release](https://github.com/theonegis/Aurora-Dict/releases/tag/v2.2.0) 下载，支持与桌面 3.0 同步。Android 提供可直接安装的 APK；iOS 提供需自行签名的 IPA，请先阅读教程。移动端仅发布编译好的安装包，不在此仓库上传移动端源码。
+桌面版和移动版当前均为 **3.0.1**，安装包集中在 [v3.0.1 Release](https://github.com/theonegis/Aurora-Dict/releases/tag/v3.0.1)。[Android APK](https://github.com/theonegis/Aurora-Dict/releases/download/v3.0.1/aurora-dict_3.0.1_android_universal.apk) 可直接安装；[iOS IPA](https://github.com/theonegis/Aurora-Dict/releases/download/v3.0.1/aurora-dict_3.0.1_ios_arm64_unsigned.ipa) 需要用自己的 Apple 账号签名，请先阅读安装教程。移动端支持平台返回手势，并可与桌面同步生词本。本仓库仅发布移动端编译产物，移动端源码保持私有。
 
 ## 桌面 3.0 更新
 
