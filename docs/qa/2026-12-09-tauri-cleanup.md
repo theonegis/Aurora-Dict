@@ -26,6 +26,8 @@
 
 提交 `792b602` 删除额外注入，显式启用 GPUI 的 `windows-manifest`；快速原生测试加入 GPUI 0.2.2 清单样例，与应用图标/版本资源一起链接，并检查 PerMonitorV2。Windows MSVC 测试代码交叉编译检查与本机 2 项可移植测试通过。新的完整平台编译结果见后续 Actions 运行。
 
+最终清理提交 `a897f94` 对应的 [Actions 48256331603](https://github.com/theonegis/Aurora-Dict/actions/runs/48256331603) 中，Windows 的资源/窗口约束测试步骤已通过，覆盖补充后的双资源库链接；四个平台的打包/发布保护测试步骤均已通过。完整 GPUI 编译及安装包任务继续由该运行执行。
+
 ## 二次残留核查
 
 - 核查全部 4 个工作流、3 个构建/打包脚本、第一方 Cargo 清单和锁文件，以及包含隐藏和忽略文件的本地项目目录；未发现 `src-tauri`、Node 项目清单、npm 锁文件、TypeScript/Vite 构建配置或 `node_modules`。
