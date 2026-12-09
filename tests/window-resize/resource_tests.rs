@@ -41,6 +41,7 @@ fn native_executable_keeps_icon_version_strings_and_common_controls_manifest() {
     let xml = String::from_utf8_lossy(bytes).replace('\0', "");
     assert!(xml.contains("Microsoft.Windows.Common-Controls"));
     assert!(xml.contains("6.0.0.0"));
+    assert!(xml.contains("PerMonitorV2"));
 
     let filename: Vec<u16> = std::env::current_exe()
         .unwrap()

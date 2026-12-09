@@ -12,3 +12,4 @@ windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Grap
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "=0.1.34"
+embed-resource = "=3.0.12"

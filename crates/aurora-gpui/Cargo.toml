@@ -5,7 +5,7 @@ edition = "2021"
 license = "PolyForm-Noncommercial-1.0.0"
 
 [dependencies]
-gpui = { version = "=0.2.2", features = ["runtime_shaders"] }
+gpui = { version = "=0.2.2", features = ["runtime_shaders", "windows-manifest"] }
 gpui-component = { path = "vendor/gpui-component", version = "=0.5.1" }
 gpui-component-assets = "=0.5.1"
 rust-embed = { version = "8", features = ["debug-embed"] }
@@ -20,7 +20,7 @@ rodio = { version = "=0.20.1", default-features = false, features = ["symphonia-
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 
 [dev-dependencies]
-gpui = { version = "=0.2.2", features = ["test-support", "runtime_shaders"] }
+gpui = { version = "=0.2.2", features = ["test-support", "runtime_shaders", "windows-manifest"] }
 tempfile = "3"
 
 [profile.dev]

@@ -1,11 +1,17 @@
-#[path = "../../crates/aurora-gpui/build_support/windows_manifest.rs"]
-mod windows_manifest;
 #[cfg(windows)]
 #[path = "../../crates/aurora-gpui/build_support/windows_resources.rs"]
 mod windows_resources;
 
 fn main() {
-    windows_manifest::configure_windows_manifest();
     #[cfg(windows)]
-    windows_resources::compile();
+    {
+        // Reproduce GPUI's separate resource library before adding app metadata.
+        // The former /MANIFEST:EMBED override caused CVT1100 in this combination.
+        embed_resource::compile("fixtures/gpui.rc", embed_resource::NONE)
+            .manifest_required()
+            .expect("GPUI manifest fixture");
+        println!("cargo:rerun-if-changed=fixtures/gpui.manifest.xml");
+        println!("cargo:rerun-if-changed=fixtures/gpui.rc");
+        windows_resources::compile();
+    }
 }
