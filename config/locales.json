@@ -237,7 +237,10 @@
     "homeVocabulary": "收藏每一次发现",
     "homeTranslation": "理解不止于单词",
     "homeQuiz": "让新词成为熟悉",
-    "homeShortcuts": "你的学习空间"
+    "homeShortcuts": "你的学习空间",
+    "resumeModelDownload": "重试／继续下载",
+    "modelDownloadSaved": "已保存",
+    "modelDownloadResumeHint": "网络中断后，重试会从已保存的进度继续。"
   },
   "en": {
     "titlebarCaption": "Chinese–English Dictionary",
@@ -477,6 +480,9 @@
     "homeVocabulary": "Collect & remember",
     "homeTranslation": "Understand in context",
     "homeQuiz": "Make words your own",
-    "homeShortcuts": "Your learning space"
+    "homeShortcuts": "Your learning space",
+    "resumeModelDownload": "Retry / resume",
+    "modelDownloadSaved": "Saved",
+    "modelDownloadResumeHint": "Retry continues from saved progress after a network interruption."
   }
 }
