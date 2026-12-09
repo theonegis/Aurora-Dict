@@ -22,6 +22,18 @@
 
 [GitHub Actions 48253478088](https://github.com/theonegis/Aurora-Dict/actions/runs/48253478088) 使用提交 `a94f245`，Windows runner 上的资源及窗口尺寸验证步骤已通过，覆盖 5 项测试；打包与发布保护测试步骤也已通过。
 
-旧资源工具与链接器均嵌入 manifest，会导致 `CVT1100: duplicate resource`。更换工具后，同一原生测试程序成功链接并验证图标、版本字符串和 Common Controls v6 清单。完整 GPUI 编译及安装包任务仍由该运行继续执行。
+完整 GPUI 链接随后报 `CVT1100: duplicate resource`。进一步检查确认：GPUI 默认的 `windows-manifest` 已嵌入 Common Controls v6 和 PerMonitorV2，额外的 `/MANIFEST:EMBED` 再次生成同编号清单，导致冲突。独立资源测试当时缺少 GPUI 清单，未覆盖这个组合。
+
+提交 `792b602` 删除额外注入，显式启用 GPUI 的 `windows-manifest`；快速原生测试加入 GPUI 0.2.2 清单样例，与应用图标/版本资源一起链接，并检查 PerMonitorV2。Windows MSVC 测试代码交叉编译检查与本机 2 项可移植测试通过。新的完整平台编译结果见后续 Actions 运行。
+
+## 二次残留核查
+
+- 核查全部 4 个工作流、3 个构建/打包脚本、第一方 Cargo 清单和锁文件，以及包含隐藏和忽略文件的本地项目目录；未发现 `src-tauri`、Node 项目清单、npm 锁文件、TypeScript/Vite 构建配置或 `node_modules`。
+- 删除 `.gitignore` 中 npm/yarn/pnpm 日志、TypeScript、Playwright 以及已删除的 `MyDict` 工程例外规则，保留 GPUI 安装包、Rust 构建输出、私密配置和研究缓存规则。
+- 另发现忽略目录 `aur/` 留有旧 0.1.1 的 GTK/WebKit 打包配置及两个安装包，已将 4 个文件移至项目外 `../RustDict-legacy-archive/2026-12-09/aur-tauri-0.1.1/` 并逐项核对 SHA-256。
+- 将本地 AI 构建教程改为根目录 `binaries/`、Cargo 与 GPUI 打包器；更新 AUR 教程资产名及当前服务说明，移除对已删除源码路径的说明。
+- 使用 Cargo 解析全部桌面目标的实际构建/运行依赖树，确认未启用 Tauri、Wry、Tao、WebKit 或 JavaScriptCore；保留上游组件的未启用可选接口与许可证。
+- 保留现有用户数据目录与只读偏好迁移，核对私有 Flutter 工程仍通过原相对路径引用 `aurora-core`。拒绝旧标签的测试样例及历史验收记录保持可追溯。
+- 本次重新运行 11 项打包/发布保护测试、全部工作流 actionlint 和 Shell 语法检查，均通过；实际 llama.cpp 引擎准备与独立运行校验通过。
 
 以上界面检查均在后台执行，未激活桌面窗口，未播放音视频。

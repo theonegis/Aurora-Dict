@@ -1,6 +1,6 @@
 # Aurora desktop services
 
-从桌面 Tauri 适配层提取的独立 Rust 服务。路径和后台状态由 `AppHandle` 持有，通知通过 Tokio broadcast 发送；不依赖窗口或 WebView。
+供 GPUI 桌面入口调用的独立 Rust 服务。路径和后台状态由本 crate 定义的 `AppHandle` 持有，通知通过 Tokio broadcast 发送。服务接口接收显式路径与数据，可在后台单独测试。
 
 `dispatch::invoke` 保留原有 29 项服务命令与 JSON 字段，另提供 `restore_services` 恢复已启用的 LAN 服务。查询/词库/生词本复用 `aurora-core`，局域网主机复用 `aurora-sync`，本地 AI 通过随安装包提供的 llama.cpp 引擎执行。
 

@@ -1,4 +1,4 @@
-//! Native desktop ownership, paths and events, independent of Tauri and GPUI.
+//! Native desktop ownership, paths and events, independent of the UI renderer.
 use crate::{lan_sync::DesktopSync, llm::LlmManager, vocabulary::DesktopVocabulary};
 use aurora_core::dictionary::Dictionary;
 use serde::Serialize;

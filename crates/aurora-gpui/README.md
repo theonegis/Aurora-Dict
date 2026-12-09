@@ -2,7 +2,7 @@
 
 GPUI 原生桌面入口；共享服务位于 `../aurora-desktop-services`，复用 `aurora-core`、`aurora-sync` 和 llama.cpp。此入口直接绘制原生控件，运行时不依赖 WebView、React 或 Node.js。
 
-原 Tauri 功能已迁移到独立桌面服务与 GPUI 页面，旧 WebView 程序从当前源码树移除；历史版本保留于 Git 历史。移动端保持 Flutter，继续引用原路径的共享 Rust 核心。实际 macOS 页面与恢复检查、无界面交互回归及平台编译结果记录在迁移文档中。
+查词、生词本、图谱、AI 与同步由独立桌面服务和 GPUI 页面共同实现。移动端保持 Flutter，继续引用原路径的共享 Rust 核心。实际 macOS 页面与恢复检查、无界面交互回归及平台编译结果记录在迁移文档中。
 
 ## 运行与数据
 
@@ -29,7 +29,7 @@ cargo run --locked --manifest-path crates/aurora-gpui/Cargo.toml
 ```sh
 cargo test --locked --manifest-path crates/aurora-gpui/Cargo.toml --lib --bin aurora-gpui
 cargo test --locked --manifest-path crates/aurora-desktop-services/Cargo.toml
-python3 -B -m unittest discover -s tests -p test_gpui_packaging.py -v
+python3 -B -m unittest discover -s tests -p 'test_gpui_*.py' -v
 ```
 
 真实网络、模型推理和发音解码验证需要显式运行，普通测试不访问音频输出设备。后台测试不播放音视频，也不弹出原生窗口或发送系统鼠标键盘操作；实际材质与最小化恢复另外安排可见桌面检查。

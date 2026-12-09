@@ -15,12 +15,14 @@ git lfs pull
 
 `resources/ecdict-sqlite-28.zip` 应约为 207 MB；Git LFS 指针文本不能替代实际词库。词库、许可证、应用图标分别位于 `resources/`、`assets/icons/`；下载或编译的推理引擎存放在忽略提交的 `binaries/`。
 
+复用预编译引擎或显式编译 llama.cpp 的步骤见[本地 AI 引擎构建](docs/offline-ai-build.md)。
+
 ## 开发与测试
 
 ```sh
 cargo test --locked --manifest-path crates/aurora-desktop-services/Cargo.toml
 cargo test --locked --manifest-path crates/aurora-gpui/Cargo.toml --lib --bin aurora-gpui
-python3 -B -m unittest discover -s tests -p test_gpui_packaging.py -v
+python3 -B -m unittest discover -s tests -p 'test_gpui_*.py' -v
 cargo run --locked --manifest-path crates/aurora-gpui/Cargo.toml
 ```
 
