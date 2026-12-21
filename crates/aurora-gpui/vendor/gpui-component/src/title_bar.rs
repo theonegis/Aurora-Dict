@@ -6,12 +6,20 @@ use crate::{
 use gpui::{
     AnyElement, App, ClickEvent, Context, Decorations, Hsla, InteractiveElement, IntoElement,
     MouseButton, ParentElement, Pixels, Render, RenderOnce, StatefulInteractiveElement as _,
-    StyleRefinement, Styled, TitlebarOptions, Window, WindowControlArea, div,
+    StyleRefinement, Styled, TitlebarOptions, Window, WindowControlArea, div, svg,
     prelude::FluentBuilder as _, px,
 };
 use smallvec::SmallVec;
 
 pub const TITLE_BAR_HEIGHT: Pixels = px(34.);
+
+// Linux/GTK Adwaita-style headerbar buttons: 28px circles with a 6px gap and
+// 14px glyphs, matching the system headerbar instead of the Windows-like
+// square hit targets. These constants are only used by the Linux branch.
+const GTK_CONTROL_SIZE: Pixels = px(28.);
+const GTK_CONTROL_ICON_SIZE: Pixels = px(14.);
+const GTK_CONTROL_GAP: Pixels = px(6.);
+
 #[cfg(target_os = "macos")]
 const TITLE_BAR_LEFT_PADDING: Pixels = px(80.);
 #[cfg(not(target_os = "macos"))]
@@ -161,23 +169,39 @@ impl RenderOnce for ControlIcon {
             _ => None,
         };
 
-        div()
+        let mut base = div()
             .id(self.id())
             .flex()
-            .w(TITLE_BAR_HEIGHT)
-            .h_full()
             .flex_shrink_0()
             .justify_center()
             .content_center()
             .items_center()
-            .text_color(cx.theme().foreground)
-            .hover(|style| style.bg(hover_bg).text_color(hover_fg))
-            .active(|style| style.bg(active_bg).text_color(hover_fg))
-            .when(is_windows, |this| {
-                this.window_control_area(self.window_control_area())
-            })
-            .when(is_linux, |this| {
-                this.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            .text_color(cx.theme().foreground);
+
+        if is_linux {
+            // GTK headerbar buttons keep a persistent translucent fill so the
+            // circle is visible even when the pointer is elsewhere. The close
+            // button turns red on hover, as in Adwaita.
+            let idle_bg = cx.theme().secondary;
+            let hover_color = if self.is_close() {
+                cx.theme().danger
+            } else {
+                cx.theme().foreground.opacity(0.14)
+            };
+            let active_color = if self.is_close() {
+                cx.theme().danger.opacity(0.9)
+            } else {
+                cx.theme().foreground.opacity(0.2)
+            };
+            base = base
+                .w(GTK_CONTROL_SIZE)
+                .h(GTK_CONTROL_SIZE)
+                .rounded_full()
+                .group("window-control")
+                .bg(idle_bg)
+                .hover(move |style| style.bg(hover_color))
+                .active(move |style| style.bg(active_color))
+                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                     window.prevent_default();
                     cx.stop_propagation();
                 })
@@ -194,9 +218,46 @@ impl RenderOnce for ControlIcon {
                             }
                         }
                     }
-                })
-            })
-            .child(Icon::new(self.icon()).small())
+                });
+        } else {
+            base = base
+                .w(TITLE_BAR_HEIGHT)
+                .h_full()
+                .hover(|style| style.bg(hover_bg).text_color(hover_fg))
+                .active(|style| style.bg(active_bg).text_color(hover_fg))
+                .when(is_windows, |this| {
+                    this.window_control_area(self.window_control_area())
+                });
+        }
+
+        // gpui paints SVGs as a monochrome mask tinted by text_color, so the
+        // GTK glyphs inherit the app theme instead of the icon theme's color.
+        let child: AnyElement = if is_linux {
+            let path: &'static str = match &self {
+                Self::Minimize => "icons/window-controls/window-minimize.svg",
+                Self::Restore => "icons/window-controls/window-restore.svg",
+                Self::Maximize => "icons/window-controls/window-maximize.svg",
+                Self::Close { .. } => "icons/window-controls/window-close.svg",
+            };
+            let is_close = self.is_close();
+            let close_icon_color = cx.theme().danger_foreground;
+            let mut icon = svg()
+                .path(path)
+                .flex_shrink_0()
+                .size(GTK_CONTROL_ICON_SIZE)
+                .text_color(cx.theme().foreground);
+            if is_close {
+                icon = icon
+                    .group_hover("window-control", move |style| {
+                        style.text_color(close_icon_color)
+                    });
+            }
+            icon.into_any_element()
+        } else {
+            Icon::new(self.icon()).small().into_any_element()
+        };
+
+        base.child(child)
     }
 }
 
@@ -216,6 +277,9 @@ impl RenderOnce for WindowControls {
             .items_center()
             .flex_shrink_0()
             .h_full()
+            .when(cfg!(target_os = "linux"), |this| {
+                this.gap(GTK_CONTROL_GAP).pl(GTK_CONTROL_GAP)
+            })
             .child(ControlIcon::minimize())
             .child(if window.is_maximized() {
                 ControlIcon::restore()

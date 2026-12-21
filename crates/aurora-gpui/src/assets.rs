@@ -58,6 +58,27 @@ impl AssetSource for Assets {
             "icons/volume.svg" => {
                 return Ok(Some(Cow::Borrowed(include_bytes!("../assets/volume.svg"))))
             }
+            // GTK 风格窗口按钮图标（Linux 客户端装饰标题栏使用）。
+            "icons/window-controls/window-minimize.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../assets/icons/window-controls/window-minimize.svg"
+                ))))
+            }
+            "icons/window-controls/window-maximize.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../assets/icons/window-controls/window-maximize.svg"
+                ))))
+            }
+            "icons/window-controls/window-restore.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../assets/icons/window-controls/window-restore.svg"
+                ))))
+            }
+            "icons/window-controls/window-close.svg" => {
+                return Ok(Some(Cow::Borrowed(include_bytes!(
+                    "../assets/icons/window-controls/window-close.svg"
+                ))))
+            }
             "aurora-logo.png" => {
                 return Ok(Some(Cow::Borrowed(include_bytes!(
                     "../../../assets/icons/icon.png"
@@ -101,7 +122,19 @@ impl AssetSource for Assets {
         Ok(Some(Cow::Owned(format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{shape}</svg>"#).into_bytes())))
     }
     fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
-        gpui_component_assets::Assets.list(path)
+        let mut items = gpui_component_assets::Assets.list(path)?;
+        if matches!(path.trim_end_matches('/'), "" | "." | "icons" | "icons/window-controls") {
+            items.extend(
+                [
+                    "icons/window-controls/window-minimize.svg",
+                    "icons/window-controls/window-maximize.svg",
+                    "icons/window-controls/window-restore.svg",
+                    "icons/window-controls/window-close.svg",
+                ]
+                .map(SharedString::from),
+            );
+        }
+        Ok(items)
     }
 }
 
@@ -118,5 +151,13 @@ mod tests {
         }
         assert!(assets.load("icons/loader-circle.svg").unwrap().is_some());
         assert!(assets.load("icons/chevrons-up-down.svg").unwrap().is_some());
+        for path in [
+            "icons/window-controls/window-minimize.svg",
+            "icons/window-controls/window-maximize.svg",
+            "icons/window-controls/window-restore.svg",
+            "icons/window-controls/window-close.svg",
+        ] {
+            assert!(assets.load(path).unwrap().is_some(), "Missing {path}");
+        }
     }
 }
