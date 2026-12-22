@@ -1733,12 +1733,7 @@ fn title_bar_layout_and_linux_gtk_controls_fit_all_scales_and_themes(cx: &mut Te
     }
 }
 
-#[gpui::test]
-fn title_bar_close_button_prompts_before_discarding_dirty_note(cx: &mut TestAppContext) {
-    let (_dir, view, cx) = setup(cx);
-    if !window_chrome::ChromePlatform::current().renders_in_app_controls() {
-        return;
-    }
+fn prepare_dirty_note(view: &Entity<Desktop>, cx: &mut VisualTestContext) {
     cx.update(|window, cx| {
         view.update(cx, |this, cx| {
             this.edit(Value::Null, window, cx);
@@ -1750,6 +1745,26 @@ fn title_bar_close_button_prompts_before_discarding_dirty_note(cx: &mut TestAppC
     });
     cx.run_until_parked();
     cx.update(|_, cx| assert!(view.read(cx).dirty));
+}
+
+#[gpui::test]
+fn native_close_prompts_before_discarding_dirty_note(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    prepare_dirty_note(&view, cx);
+    // Windows caption buttons and macOS traffic lights use the OS close callback.
+    assert!(!cx.simulate_close());
+    cx.run_until_parked();
+    assert!(cx.has_pending_prompt());
+    cx.simulate_prompt_answer("继续编辑");
+    cx.run_until_parked();
+    cx.update(|_, cx| assert!(view.read(cx).dirty));
+}
+
+#[cfg(target_os = "linux")]
+#[gpui::test]
+fn title_bar_close_button_prompts_before_discarding_dirty_note(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    prepare_dirty_note(&view, cx);
     let close = cx.debug_bounds("caption-close").unwrap();
     cx.simulate_click(close.center(), Modifiers::none());
     cx.run_until_parked();
