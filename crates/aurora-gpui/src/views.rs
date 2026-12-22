@@ -2603,6 +2603,31 @@ impl Desktop {
                             })),
                     ),
             );
+        if let Some(error) = &self.download_error {
+            let summary =
+                self.format_text("{0} 下载失败：{1}", &[&self.download_model, &error.summary]);
+            card = card.child(
+                div()
+                    .h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        self.note(summary)
+                            .flex_1()
+                            .min_w_0()
+                            .text_color(rgb(0xb54d61)),
+                    )
+                    .child(
+                        Button::new("download-details")
+                            .debug_selector(|| "download-details".into())
+                            .outline()
+                            .label(self.text("查看详情"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.show_download_error(window, cx)
+                            })),
+                    ),
+            );
+        }
         for (i, model) in MODELS.iter().enumerate() {
             let state = self.llm["models"]
                 .as_array()
@@ -3211,5 +3236,6 @@ impl Render for Desktop {
                     .border_color(self.line())
                     .child(self.note("● 离线优先字典  |  为从容学习而设计")),
             )
+            .children(Root::render_dialog_layer(window, cx))
     }
 }

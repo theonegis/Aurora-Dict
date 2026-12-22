@@ -6,6 +6,7 @@
 mod assets;
 mod audio;
 mod diagnostics;
+mod download_error;
 mod scroll_overlay;
 mod views;
 mod window_chrome;
@@ -89,6 +90,8 @@ struct Desktop {
     status: String,
     error: String,
     request_errors: HashMap<String, String>,
+    download_model: String,
+    download_error: Option<download_error::DownloadError>,
     suggestions: Vec<String>,
     suggestion_index: Option<usize>,
     selected_word: String,
@@ -454,6 +457,8 @@ impl Desktop {
             status: String::new(),
             error: String::new(),
             request_errors: HashMap::new(),
+            download_model: String::new(),
+            download_error: None,
             suggestions: vec![],
             suggestion_index: None,
             selected_word: String::new(),
@@ -594,6 +599,10 @@ impl Desktop {
         }
         self.serial += 1;
         let id = self.serial;
+        if key == "download" {
+            self.download_model = args["modelId"].as_str().unwrap_or_default().to_owned();
+            self.download_error = None;
+        }
         if key == "delete" {
             self.deleting_id = args["id"].as_i64();
         }
@@ -657,6 +666,11 @@ impl Desktop {
                 continue;
             }
             match reply {
+                Err(e) if key == "download" => {
+                    self.download_error = Some(download_error::DownloadError::new(e));
+                    self.show_download_error(window, cx);
+                    self.send("llm", "llm_status", json!({}), Duration::ZERO, cx);
+                }
                 Err(e) => {
                     if key == "files" {
                         self.file_changes_book = false;
@@ -800,6 +814,11 @@ impl Desktop {
                         "llm" => {
                             self.llm = value;
                             let models = self.llm["models"].as_array().cloned().unwrap_or_default();
+                            if models.iter().any(|m| {
+                                m["modelId"] == self.download_model && m["installed"] == true
+                            }) {
+                                self.download_error = None;
+                            }
                             if !models.iter().any(|m| {
                                 m["modelId"] == MODELS[self.prefs.model] && m["installed"] == true
                             }) {

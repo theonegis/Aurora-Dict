@@ -1758,3 +1758,105 @@ fn title_bar_close_button_prompts_before_discarding_dirty_note(cx: &mut TestAppC
         "Clicking the title bar close button must prompt when a note is dirty"
     );
 }
+
+#[gpui::test]
+fn download_error_dialog_and_settings_summary(cx: &mut TestAppContext) {
+    use gpui_component::WindowExt;
+    let (_dir, view, cx) = setup(cx);
+    cx.simulate_resize(size(px(600.), px(500.)));
+    let url = "https://example.org/models/qwen_3/model_name.gguf?x=1&y=2";
+    let detail = format!(
+        "网络中断。\n\n下载未完成，请手动下载：\n{url}\n\n保存到：\n/home/test/a_b/model_name.gguf"
+    );
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.invalidate("download");
+            this.download_model = MODELS[0].into();
+            this.tx
+                .send(("download".into(), this.serial, Err(detail.clone())))
+                .unwrap();
+            this.poll(window, cx);
+            assert!(!this.request_errors.contains_key("download"));
+            assert_eq!(this.download_error.as_ref().unwrap().summary, "网络中断。");
+            assert!(window.has_active_dialog(cx));
+        });
+    });
+    cx.run_until_parked();
+    // GPUI uses wall time for the 250 ms dialog entrance animation.
+    std::thread::sleep(Duration::from_millis(270));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let body = cx.debug_bounds("download-body").unwrap();
+    let start = body.origin + point(px(1.), px(10.));
+    let end = start + point(px(150.), px(0.));
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-c"
+    } else {
+        "ctrl-c"
+    });
+    cx.update(|_, cx| {
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some("网络中断。"));
+    });
+    for (button, expected) in [("copy-url", url), ("copy-details", detail.as_str())] {
+        let bounds = cx.debug_bounds(button).unwrap();
+        assert!(cx
+            .debug_bounds("aurora-root")
+            .unwrap()
+            .contains(&bounds.center()));
+        cx.simulate_click(bounds.center(), Modifiers::none());
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            assert_eq!(
+                cx.read_from_clipboard().unwrap().text().as_deref(),
+                Some(expected)
+            )
+        });
+    }
+    let close = cx.debug_bounds("close-download").unwrap();
+    cx.simulate_click(close.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("download-details").is_none());
+    cx.simulate_resize(size(px(650.), px(2400.)));
+    cx.update(|window, cx| {
+        assert!(!window.has_active_dialog(cx));
+        view.update(cx, |this, cx| {
+            this.page = 3;
+            this.settings_tab = 1;
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    let reopen = cx.debug_bounds("download-details").unwrap();
+    let row_before = cx.debug_bounds("model-row-0").unwrap();
+    cx.simulate_click(reopen.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("copy-details").is_some());
+    cx.update(|window, cx| assert!(window.has_active_dialog(cx)));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        assert!(!window.has_active_dialog(cx));
+        view.update(cx, |this, cx| {
+            this.service_fixtures
+                .insert("download_llm_model".into(), Value::Null);
+            this.send(
+                "download",
+                "download_llm_model",
+                json!({"modelId":MODELS[0]}),
+                Duration::ZERO,
+                cx,
+            );
+            assert!(this.download_error.is_none());
+        });
+    });
+    wait(&view, cx, "download");
+    cx.update(|_, cx| assert!(view.read(cx).download_error.is_none()));
+    assert!(cx.debug_bounds("model-row-0").unwrap().top() < row_before.top());
+}

@@ -156,5 +156,16 @@
   "最小化": "Minimize",
   "最大化": "Maximize",
   "还原窗口": "Restore Window",
-  "关闭窗口": "Close Window"
+  "关闭窗口": "Close Window",
+  "复制": "Copy",
+  "复制全部说明": "Copy all details",
+  "模型下载失败": "Model download failed",
+  "复制下载地址": "Copy download URL",
+  "复制说明": "Copy details",
+  "已复制下载地址": "Download URL copied",
+  "已复制说明": "Details copied",
+  "查看详情": "View details",
+  "关闭": "Close",
+  "可直接在下方拖选文字复制，或使用按钮一键复制。": "Drag to select and copy text below, or use the copy buttons.",
+  "{0} 下载失败：{1}": "{0} download failed: {1}"
 }
