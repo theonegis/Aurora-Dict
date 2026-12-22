@@ -20,6 +20,45 @@ pub const GTK_CONTROL_RIGHT_PADDING: f32 = 8.;
 pub const WINDOWS_CONTROL_WIDTH: f32 = 46.;
 pub const WINDOWS_CONTROL_ICON_SIZE: f32 = 12.;
 
+/// Avoid a separate DWM transition of the native frame while GPUI restores
+/// its rendering surface. This setting applies only to this window.
+#[cfg(target_os = "windows")]
+pub fn configure_window_transitions(window: &Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use std::ffi::c_void;
+
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: *mut c_void,
+            attribute: u32,
+            value: *const c_void,
+            size: u32,
+        ) -> i32;
+    }
+
+    let Ok(handle) = window.window_handle() else {
+        return;
+    };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        return;
+    };
+    const TRANSITIONS_FORCEDISABLED: u32 = 3;
+    let disabled: i32 = 1;
+    // The HWND belongs to the live GPUI window and is used on its UI thread.
+    let result = unsafe {
+        DwmSetWindowAttribute(
+            handle.hwnd.get() as *mut c_void,
+            TRANSITIONS_FORCEDISABLED,
+            (&disabled as *const i32).cast(),
+            std::mem::size_of_val(&disabled) as u32,
+        )
+    };
+    if result < 0 {
+        log::warn!("Could not configure window transitions: {result:#x}");
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChromePlatform {
     Mac,

@@ -167,5 +167,6 @@
   "查看详情": "View details",
   "关闭": "Close",
   "可直接在下方拖选文字复制，或使用按钮一键复制。": "Drag to select and copy text below, or use the copy buttons.",
+  "{0} 下载失败，请重试或查看详情。": "{0} download failed. Retry or view details.",
   "{0} 下载失败：{1}": "{0} download failed: {1}"
 }

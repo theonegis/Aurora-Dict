@@ -2603,9 +2603,9 @@ impl Desktop {
                             })),
                     ),
             );
-        if let Some(error) = &self.download_error {
+        if self.download_error.is_some() {
             let summary =
-                self.format_text("{0} 下载失败：{1}", &[&self.download_model, &error.summary]);
+                self.format_text("{0} 下载失败，请重试或查看详情。", &[&self.download_model]);
             card = card.child(
                 div()
                     .h_flex()

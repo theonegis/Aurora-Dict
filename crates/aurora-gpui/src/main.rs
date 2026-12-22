@@ -2039,7 +2039,11 @@ fn open_desktop(services: AppHandle, prefs_path: PathBuf, cx: &mut App) {
     // macOS window has no display-link frames, so never wait for on_next_frame
     // to reveal it. Activate only after that initial draw has completed.
     window
-        .update(cx, |_, window, _| window.activate_window())
+        .update(cx, |_, window, _| {
+            #[cfg(target_os = "windows")]
+            window_chrome::configure_window_transitions(window);
+            window.activate_window();
+        })
         .expect("show GPUI window");
     diagnostics::event("Native window activated");
 }

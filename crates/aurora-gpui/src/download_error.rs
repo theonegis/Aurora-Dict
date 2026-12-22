@@ -16,10 +16,11 @@ impl DownloadError {
         let mut lines = detail.lines().map(str::trim).filter(|s| !s.is_empty());
         let reason = lines.next().unwrap_or_default();
         let mut summary: String = reason.chars().take(72).collect();
-        if summary.len() < reason.len() {
+        if reason.chars().count() > 72 {
             summary.push('…');
         }
-        let url = lines
+        let url = std::iter::once(reason)
+            .chain(lines)
             .find(|s| s.starts_with("https://") || s.starts_with("http://"))
             .map(str::to_owned);
         Self {
@@ -172,5 +173,7 @@ mod tests {
         let long = DownloadError::new("错".repeat(100));
         assert_eq!(long.summary, format!("{}…", "错".repeat(72)));
         assert!(long.url.is_none());
+        let first_line_url = DownloadError::new("https://example.org/model.gguf\n下载失败".into());
+        assert_eq!(first_line_url.url.as_deref(), Some("https://example.org/model.gguf"));
     }
 }
