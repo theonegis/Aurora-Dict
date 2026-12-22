@@ -1,9 +1,21 @@
-# Packaged desktop installers
+# Packaged desktop installers and build outputs
 dist/
+output/
+*.deb
+*.rpm
+*.dmg
+*.AppImage
+*.pkg.tar.*
 
-# Rust build outputs and downloaded inference engines
+# Rust/CMake/Python build intermediates and downloaded inference engines
 **/target/
+/build/
+**/__pycache__/
+*.py[cod]
 binaries/
+/llama.cpp/
+/vendor/llama.cpp/
+/third_party/llama.cpp/
 
 # Local dictionary databases and browser storage exports
 *.db
