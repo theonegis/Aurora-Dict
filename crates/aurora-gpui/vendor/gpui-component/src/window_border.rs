@@ -13,6 +13,11 @@ const SHADOW_SIZE: Pixels = px(0.0);
 #[cfg(target_os = "linux")]
 const SHADOW_SIZE: Pixels = px(12.0);
 const BORDER_SIZE: Pixels = px(1.0);
+// Match the app root's rounded corners on Linux, where the client-side
+// shadow/frame is drawn. Other platforms use server-side decorations.
+#[cfg(target_os = "linux")]
+pub(crate) const BORDER_RADIUS: Pixels = px(12.0);
+#[cfg(not(target_os = "linux"))]
 pub(crate) const BORDER_RADIUS: Pixels = px(0.0);
 
 /// Create a new window border.
@@ -39,17 +44,18 @@ pub fn window_paddings(window: &Window) -> Edges<Pixels> {
     match window.window_decorations() {
         Decorations::Server => Edges::all(px(0.0)),
         Decorations::Client { tiling } => {
+            let maximized = window.is_maximized() || window.is_fullscreen();
             let mut paddings = Edges::all(SHADOW_SIZE);
-            if tiling.top {
+            if tiling.top || maximized {
                 paddings.top = px(0.0);
             }
-            if tiling.bottom {
+            if tiling.bottom || maximized {
                 paddings.bottom = px(0.0);
             }
-            if tiling.left {
+            if tiling.left || maximized {
                 paddings.left = px(0.0);
             }
-            if tiling.right {
+            if tiling.right || maximized {
                 paddings.right = px(0.0);
             }
             paddings
@@ -66,6 +72,7 @@ impl ParentElement for WindowBorder {
 impl RenderOnce for WindowBorder {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let decorations = window.window_decorations();
+        let maximized = window.is_maximized() || window.is_fullscreen();
         window.set_client_inset(SHADOW_SIZE);
 
         div()
@@ -73,97 +80,121 @@ impl RenderOnce for WindowBorder {
             .bg(gpui::transparent_black())
             .map(|div| match decorations {
                 Decorations::Server => div,
-                Decorations::Client { tiling, .. } => div
-                    .bg(gpui::transparent_black())
-                    .child(
-                        canvas(
-                            |_bounds, window, _| {
-                                window.insert_hitbox(
-                                    Bounds::new(
-                                        point(px(0.0), px(0.0)),
-                                        window.window_bounds().get_bounds().size,
-                                    ),
-                                    HitboxBehavior::Normal,
-                                )
-                            },
-                            move |_bounds, hitbox, window, _| {
-                                let mouse = window.mouse_position();
-                                let size = window.window_bounds().get_bounds().size;
-                                let Some(edge) = resize_edge(mouse, SHADOW_SIZE, size) else {
-                                    return;
-                                };
-                                window.set_cursor_style(
-                                    match edge {
-                                        ResizeEdge::Top | ResizeEdge::Bottom => {
-                                            CursorStyle::ResizeUpDown
-                                        }
-                                        ResizeEdge::Left | ResizeEdge::Right => {
-                                            CursorStyle::ResizeLeftRight
-                                        }
-                                        ResizeEdge::TopLeft | ResizeEdge::BottomRight => {
-                                            CursorStyle::ResizeUpLeftDownRight
-                                        }
-                                        ResizeEdge::TopRight | ResizeEdge::BottomLeft => {
-                                            CursorStyle::ResizeUpRightDownLeft
-                                        }
-                                    },
-                                    &hitbox,
-                                );
-                            },
+                Decorations::Client { tiling, .. } => {
+                    let tiling_top = tiling.top || maximized;
+                    let tiling_bottom = tiling.bottom || maximized;
+                    let tiling_left = tiling.left || maximized;
+                    let tiling_right = tiling.right || maximized;
+                    div
+                        .bg(gpui::transparent_black())
+                        .child(
+                            canvas(
+                                |_bounds, window, _| {
+                                    window.insert_hitbox(
+                                        Bounds::new(
+                                            point(px(0.0), px(0.0)),
+                                            window.window_bounds().get_bounds().size,
+                                        ),
+                                        HitboxBehavior::Normal,
+                                    )
+                                },
+                                move |_bounds, hitbox, window, _| {
+                                    let mouse = window.mouse_position();
+                                    let size = window.window_bounds().get_bounds().size;
+                                    let Some(edge) = resize_edge(mouse, SHADOW_SIZE, size) else {
+                                        return;
+                                    };
+                                    window.set_cursor_style(
+                                        match edge {
+                                            ResizeEdge::Top | ResizeEdge::Bottom => {
+                                                CursorStyle::ResizeUpDown
+                                            }
+                                            ResizeEdge::Left | ResizeEdge::Right => {
+                                                CursorStyle::ResizeLeftRight
+                                            }
+                                            ResizeEdge::TopLeft | ResizeEdge::BottomRight => {
+                                                CursorStyle::ResizeUpLeftDownRight
+                                            }
+                                            ResizeEdge::TopRight | ResizeEdge::BottomLeft => {
+                                                CursorStyle::ResizeUpRightDownLeft
+                                            }
+                                        },
+                                        &hitbox,
+                                    );
+                                },
+                            )
+                            .size_full()
+                            .absolute(),
                         )
-                        .size_full()
-                        .absolute(),
-                    )
-                    .when(!(tiling.top || tiling.right), |div| {
-                        div.rounded_tr(BORDER_RADIUS)
-                    })
-                    .when(!(tiling.top || tiling.left), |div| {
-                        div.rounded_tl(BORDER_RADIUS)
-                    })
-                    .when(!tiling.top, |div| div.pt(SHADOW_SIZE))
-                    .when(!tiling.bottom, |div| div.pb(SHADOW_SIZE))
-                    .when(!tiling.left, |div| div.pl(SHADOW_SIZE))
-                    .when(!tiling.right, |div| div.pr(SHADOW_SIZE))
-                    .on_mouse_down(MouseButton::Left, move |_, window, _| {
-                        let size = window.window_bounds().get_bounds().size;
-                        let pos = window.mouse_position();
+                        .when(!(tiling_top || tiling_right), |div| {
+                            div.rounded_tr(BORDER_RADIUS)
+                        })
+                        .when(!(tiling_top || tiling_left), |div| {
+                            div.rounded_tl(BORDER_RADIUS)
+                        })
+                        .when(!(tiling_bottom || tiling_right), |div| {
+                            div.rounded_br(BORDER_RADIUS)
+                        })
+                        .when(!(tiling_bottom || tiling_left), |div| {
+                            div.rounded_bl(BORDER_RADIUS)
+                        })
+                        .when(!tiling_top, |div| div.pt(SHADOW_SIZE))
+                        .when(!tiling_bottom, |div| div.pb(SHADOW_SIZE))
+                        .when(!tiling_left, |div| div.pl(SHADOW_SIZE))
+                        .when(!tiling_right, |div| div.pr(SHADOW_SIZE))
+                        .on_mouse_down(MouseButton::Left, move |_, window, _| {
+                            let size = window.window_bounds().get_bounds().size;
+                            let pos = window.mouse_position();
 
-                        match resize_edge(pos, SHADOW_SIZE, size) {
-                            Some(edge) => window.start_window_resize(edge),
-                            None => {}
-                        };
-                    }),
+                            match resize_edge(pos, SHADOW_SIZE, size) {
+                                Some(edge) => window.start_window_resize(edge),
+                                None => {}
+                            };
+                        })
+                }
             })
             .size_full()
             .child(
                 div()
                     .map(|div| match decorations {
                         Decorations::Server => div,
-                        Decorations::Client { tiling } => div
-                            .when(!(tiling.top || tiling.right), |div| {
-                                div.rounded_tr(BORDER_RADIUS)
-                            })
-                            .when(!(tiling.top || tiling.left), |div| {
-                                div.rounded_tl(BORDER_RADIUS)
-                            })
-                            .border_color(cx.theme().window_border)
-                            .when(!tiling.top, |div| div.border_t(BORDER_SIZE))
-                            .when(!tiling.bottom, |div| div.border_b(BORDER_SIZE))
-                            .when(!tiling.left, |div| div.border_l(BORDER_SIZE))
-                            .when(!tiling.right, |div| div.border_r(BORDER_SIZE))
-                            .when(!tiling.is_tiled(), |div| {
-                                div.shadow(vec![gpui::BoxShadow {
-                                    color: Hsla {
-                                        h: 0.,
-                                        s: 0.,
-                                        l: 0.,
-                                        a: 0.3,
-                                    },
-                                    blur_radius: SHADOW_SIZE / 2.,
-                                    spread_radius: px(0.),
-                                    offset: point(px(0.0), px(0.0)),
-                                }])
-                            }),
+                        Decorations::Client { tiling } => {
+                            let tiling_top = tiling.top || maximized;
+                            let tiling_bottom = tiling.bottom || maximized;
+                            let tiling_left = tiling.left || maximized;
+                            let tiling_right = tiling.right || maximized;
+                            div
+                                .when(!(tiling_top || tiling_right), |div| {
+                                    div.rounded_tr(BORDER_RADIUS)
+                                })
+                                .when(!(tiling_top || tiling_left), |div| {
+                                    div.rounded_tl(BORDER_RADIUS)
+                                })
+                                .when(!(tiling_bottom || tiling_right), |div| {
+                                    div.rounded_br(BORDER_RADIUS)
+                                })
+                                .when(!(tiling_bottom || tiling_left), |div| {
+                                    div.rounded_bl(BORDER_RADIUS)
+                                })
+                                .border_color(cx.theme().window_border)
+                                .when(!tiling_top, |div| div.border_t(BORDER_SIZE))
+                                .when(!tiling_bottom, |div| div.border_b(BORDER_SIZE))
+                                .when(!tiling_left, |div| div.border_l(BORDER_SIZE))
+                                .when(!tiling_right, |div| div.border_r(BORDER_SIZE))
+                                .when(!tiling.is_tiled() && !maximized, |div| {
+                                    div.shadow(vec![gpui::BoxShadow {
+                                        color: Hsla {
+                                            h: 0.,
+                                            s: 0.,
+                                            l: 0.,
+                                            a: 0.3,
+                                        },
+                                        blur_radius: SHADOW_SIZE / 2.,
+                                        spread_radius: px(0.),
+                                        offset: point(px(0.0), px(0.0)),
+                                    }])
+                                })
+                        }
                     })
                     .on_mouse_move(|_e, _, cx| {
                         cx.stop_propagation();

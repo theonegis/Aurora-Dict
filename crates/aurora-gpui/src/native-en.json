@@ -152,5 +152,9 @@
   "软件信息": "About",
   "字典": "Dictionaries",
   "← 生词汇总": "← Word list",
-  "确认删除": "Confirm deletion"
+  "确认删除": "Confirm deletion",
+  "最小化": "Minimize",
+  "最大化": "Maximize",
+  "还原窗口": "Restore Window",
+  "关闭窗口": "Close Window"
 }

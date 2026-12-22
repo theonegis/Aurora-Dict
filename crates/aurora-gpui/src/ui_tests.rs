@@ -1656,3 +1656,105 @@ fn closing_before_resize_idle_flushes_the_latest_dimensions(cx: &mut TestAppCont
     let saved = Preferences::load(&file);
     assert_eq!((saved.width, saved.height), (730., 810.));
 }
+
+#[gpui::test]
+fn title_bar_layout_and_linux_gtk_controls_fit_all_scales_and_themes(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    let platform = window_chrome::ChromePlatform::current();
+    for width in [600., 650., 800.] {
+        cx.simulate_resize(size(px(width), px(700.)));
+        for dark in [false, true] {
+            for scale in [0.5, 1.0, 1.5, 2.0] {
+                for language in ["zh", "en"] {
+                    cx.update(|window, cx| {
+                        view.update(cx, |this, cx| {
+                            this.prefs.dark = dark;
+                            this.prefs.scale = scale;
+                            this.prefs.language = language.into();
+                            configure_theme(&this.prefs, Some(window), cx);
+                            cx.notify();
+                        })
+                    });
+                    cx.run_until_parked();
+                    let bar = cx.debug_bounds("title-bar").unwrap();
+                    let drag = cx.debug_bounds("title-bar-drag").unwrap();
+                    assert_eq!(
+                        bar.size.height,
+                        px(platform.title_bar_height()),
+                        "Titlebar height changed at {width}/{dark}/{scale}/{language}"
+                    );
+                    assert!(drag.left() >= bar.left() && drag.right() <= bar.right());
+
+                    match platform {
+                        window_chrome::ChromePlatform::Mac => {
+                            assert!(cx.debug_bounds("window-controls").is_none());
+                        }
+                        window_chrome::ChromePlatform::Linux => {
+                            let controls = cx.debug_bounds("window-controls").unwrap();
+                            let min = cx.debug_bounds("caption-minimize").unwrap();
+                            let zoom = cx.debug_bounds("caption-zoom").unwrap();
+                            let close = cx.debug_bounds("caption-close").unwrap();
+                            assert!(controls.left() >= drag.right() - px(0.5));
+                            assert_eq!(controls.right(), bar.right());
+                            assert!(min.left() > bar.center().x);
+                            assert!(min.right() < zoom.left() && zoom.right() < close.left());
+                            for btn in [min, zoom, close] {
+                                assert_eq!(btn.size.width, px(window_chrome::GTK_CONTROL_SIZE));
+                                assert_eq!(btn.size.height, px(window_chrome::GTK_CONTROL_SIZE));
+                                assert!(
+                                    (btn.center().y - bar.center().y).abs() <= px(1.),
+                                    "Control vertically off-center: bar={bar:?} btn={btn:?}"
+                                );
+                            }
+                            assert_eq!(zoom.left() - min.right(), px(window_chrome::GTK_CONTROL_GAP));
+                            assert_eq!(close.left() - zoom.right(), px(window_chrome::GTK_CONTROL_GAP));
+                            assert_eq!(
+                                bar.right() - close.right(),
+                                px(window_chrome::GTK_CONTROL_RIGHT_PADDING)
+                            );
+                        }
+                        window_chrome::ChromePlatform::Windows => {
+                            let controls = cx.debug_bounds("window-controls").unwrap();
+                            let min = cx.debug_bounds("caption-minimize").unwrap();
+                            let zoom = cx.debug_bounds("caption-zoom").unwrap();
+                            let close = cx.debug_bounds("caption-close").unwrap();
+                            assert!(controls.left() >= drag.right() - px(0.5));
+                            assert_eq!(controls.right(), bar.right());
+                            assert!(min.right() <= zoom.left() && zoom.right() <= close.left());
+                            for btn in [min, zoom, close] {
+                                assert_eq!(btn.size.width, px(window_chrome::WINDOWS_CONTROL_WIDTH));
+                            }
+                            assert_eq!(close.right(), bar.right());
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[gpui::test]
+fn title_bar_close_button_prompts_before_discarding_dirty_note(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    if !window_chrome::ChromePlatform::current().renders_in_app_controls() {
+        return;
+    }
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.edit(Value::Null, window, cx);
+            this.word
+                .update(cx, |s, cx| s.set_value("unsaved", window, cx));
+            this.dirty = true;
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| assert!(view.read(cx).dirty));
+    let close = cx.debug_bounds("caption-close").unwrap();
+    cx.simulate_click(close.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert!(
+        cx.has_pending_prompt(),
+        "Clicking the title bar close button must prompt when a note is dirty"
+    );
+}

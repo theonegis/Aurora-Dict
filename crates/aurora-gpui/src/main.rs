@@ -23,7 +23,7 @@ use gpui_component::{
     input::{Input, InputEvent, InputState},
     select::{SearchableVec, Select, SelectEvent, SelectState},
     text::TextView,
-    Root, StyledExt, Theme, ThemeMode, TitleBar,
+    Root, StyledExt, Theme, ThemeMode,
 };
 use serde_json::{json, Value};
 use std::{
@@ -1766,6 +1766,17 @@ fn configure_theme(prefs: &Preferences, window: Option<&mut Window>, cx: &mut Ap
     theme.colors.list_hover = accent.alpha(0.08);
     theme.colors.list_active = accent.alpha(0.11);
     theme.colors.list_active_border = accent.alpha(0.23);
+    theme.colors.title_bar = rgb(if prefs.dark { 0x152d36 } else { 0xf4faf9 }).into();
+    theme.colors.title_bar_border = if prefs.dark {
+        Hsla::from(rgb(0xadd5d6)).alpha(0.16)
+    } else {
+        ink.alpha(0.09)
+    };
+    theme.colors.window_border = if prefs.dark {
+        Hsla::from(rgb(0xadd5d6)).alpha(0.20)
+    } else {
+        ink.alpha(0.14)
+    };
     theme.font_size = px(15. * prefs.scale);
     theme.font_family = prefs.font.clone().into();
     theme.radius = px(8.);
@@ -1977,9 +1988,10 @@ fn open_desktop(services: AppHandle, prefs_path: PathBuf, cx: &mut App) {
                 app_id: Some("aurora-dict".into()),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Aurora Dict".into()),
-                    traffic_light_position: Some(point(px(12.), px(17.))),
-                    ..TitleBar::title_bar_options()
+                    appears_transparent: true,
+                    traffic_light_position: None,
                 }),
+                #[cfg(target_os = "linux")]
                 window_decorations: Some(WindowDecorations::Client),
                 window_background: if cfg!(target_os = "linux") {
                     WindowBackgroundAppearance::Transparent

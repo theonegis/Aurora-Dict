@@ -397,6 +397,27 @@ impl Render for Root {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_rem_size(cx.theme().font_size);
 
+        let (tl, tr, br, bl) = match window.window_decorations() {
+            gpui::Decorations::Client { tiling }
+                if cfg!(target_os = "linux")
+                    && !window.is_maximized()
+                    && !window.is_fullscreen() =>
+            {
+                let radius = crate::window_border::BORDER_RADIUS;
+                let zero = gpui::px(0.0);
+                (
+                    if tiling.top || tiling.left { zero } else { radius },
+                    if tiling.top || tiling.right { zero } else { radius },
+                    if tiling.bottom || tiling.right { zero } else { radius },
+                    if tiling.bottom || tiling.left { zero } else { radius },
+                )
+            }
+            _ => {
+                let zero = gpui::px(0.0);
+                (zero, zero, zero, zero)
+            }
+        };
+
         window_border().child(
             div()
                 .id("root")
@@ -405,6 +426,10 @@ impl Render for Root {
                 .on_action(cx.listener(Self::on_action_tab_prev))
                 .relative()
                 .size_full()
+                .rounded_tl(tl)
+                .rounded_tr(tr)
+                .rounded_br(br)
+                .rounded_bl(bl)
                 .font_family(cx.theme().font_family.clone())
                 .bg(cx.theme().background)
                 .text_color(cx.theme().foreground)

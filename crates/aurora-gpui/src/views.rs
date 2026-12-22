@@ -40,6 +40,34 @@ impl Desktop {
     fn soft_accent(&self) -> Hsla {
         Hsla::from(rgb(self.prefs.accent())).alpha(if self.prefs.dark { 0.14 } else { 0.11 })
     }
+    fn caption_background(&self) -> Background {
+        if self.prefs.dark {
+            let dock = Hsla::from(rgb(0x152d36));
+            let tint = Hsla::from(rgb(0x1e444a));
+            linear_gradient(
+                98.,
+                linear_color_stop(tint, 0.),
+                linear_color_stop(dock, 1.),
+            )
+            .into()
+        } else {
+            let dock = Hsla::from(rgb(0xf4faf9));
+            let tint = dock.blend(Hsla::from(rgb(self.prefs.accent())).opacity(0.14));
+            linear_gradient(
+                98.,
+                linear_color_stop(tint, 0.),
+                linear_color_stop(dock, 1.),
+            )
+            .into()
+        }
+    }
+    fn title_bar_border(&self) -> Hsla {
+        if self.prefs.dark {
+            Hsla::from(rgb(0xadd5d6)).alpha(0.16)
+        } else {
+            Hsla::from(rgb(0x16383e)).alpha(0.09)
+        }
+    }
     fn primary_background(&self) -> Background {
         linear_gradient(
             120.,
@@ -2832,320 +2860,356 @@ impl Render for Desktop {
             4 => self.quiz_view(window, cx),
             _ => self.query_view(window, cx),
         };
-        gpui_component::WindowBorder::new().child(
-            div()
-                .id("aurora-root")
-                .debug_selector(|| "aurora-root".into())
-                .on_key_down(cx.listener(|this, event, window, cx| this.on_key(event, window, cx)))
-                .v_flex()
+        let (tl, tr, br, bl) = match window.window_decorations() {
+            Decorations::Client { tiling }
+                if cfg!(target_os = "linux")
+                    && !window.is_maximized()
+                    && !window.is_fullscreen() =>
+            {
+                // Nest cleanly inside WindowBorder's 12px outer radius and 1px border.
+                let radius = px(11.);
+                let zero = px(0.);
+                (
+                    if tiling.top || tiling.left { zero } else { radius },
+                    if tiling.top || tiling.right { zero } else { radius },
+                    if tiling.bottom || tiling.right { zero } else { radius },
+                    if tiling.bottom || tiling.left { zero } else { radius },
+                )
+            }
+            _ => (px(0.), px(0.), px(0.), px(0.)),
+        };
+        let uses_system_caption = cfg!(all(target_os = "linux", not(test)))
+            && matches!(window.window_decorations(), Decorations::Server);
+        let brand = div()
+            .h_flex()
+            .min_w_0()
+            .items_center()
+            .gap(px(8.))
+            .child(
+                img(ImageSource::Resource(Resource::Embedded(
+                    "aurora-logo.png".into(),
+                )))
+                .size(px(19.))
+                .flex_shrink_0(),
+            )
+            .child(
+                div()
+                    .h_flex()
+                    .min_w_0()
+                    .items_center()
+                    .gap(px(3.))
+                    .text_size(px(13.5))
+                    .line_height(relative(1.))
+                    .child(div().font_weight(FontWeight::BOLD).child("Aurora"))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(if self.prefs.dark {
+                                0xadc5cb
+                            } else {
+                                0x536d73
+                            }))
+                            .child("Dict"),
+                    ),
+            );
+        div()
+            .overflow_hidden()
+            .rounded_tl(tl)
+            .rounded_tr(tr)
+            .rounded_br(br)
+            .rounded_bl(bl)
+            .id("aurora-root")
+            .debug_selector(|| "aurora-root".into())
+            .on_key_down(cx.listener(|this, event, window, cx| this.on_key(event, window, cx)))
+            .v_flex()
+            .size_full()
+            .relative()
+            .bg(rgb(if self.prefs.dark { 0x112831 } else { 0xedf6f6 }))
+            .child(
+                img(ImageSource::Resource(Resource::Embedded(
+                    if self.prefs.dark {
+                        "bloom-background-dark.svg"
+                    } else {
+                        "bloom-background-light.svg"
+                    }
+                    .into(),
+                )))
+                .absolute()
+                .top_0()
+                .left_0()
                 .size_full()
-                .relative()
-                .bg(rgb(if self.prefs.dark { 0x112831 } else { 0xedf6f6 }))
-                .child(
-                    img(ImageSource::Resource(Resource::Embedded(
-                        if self.prefs.dark {
-                            "bloom-background-dark.svg"
-                        } else {
-                            "bloom-background-light.svg"
-                        }
-                        .into(),
-                    )))
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .object_fit(ObjectFit::Fill),
-                )
-                .text_color(rgb(if self.prefs.dark { 0xe6f6f4 } else { 0x16383e }))
-                .font_family(self.prefs.font.clone())
-                .text_size(px(15. * self.prefs.scale))
-                .child(
-                    TitleBar::new()
-                        .h(px(48.))
-                        .border_b_0()
-                        .bg(rgb(if self.prefs.dark { 0x152d37 } else { 0xf9fcfc }))
-                        .on_close_window(
-                            cx.listener(|this, _, window, cx| this.close_requested(window, cx)),
-                        )
-                        .child(
-                            div()
-                                .h_flex()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    img(ImageSource::Resource(Resource::Embedded(
-                                        "aurora-logo.png".into(),
-                                    )))
-                                    .size(px(23.)),
-                                )
-                                .child(
-                                    div()
-                                        .h_flex()
-                                        .gap(px(3.))
-                                        .child(div().font_weight(FontWeight::BOLD).child("Aurora"))
-                                        .child(
-                                            div()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(rgb(if self.prefs.dark {
-                                                    0xadc5cb
-                                                } else {
-                                                    0x536d73
-                                                }))
-                                                .child("Dict"),
-                                        ),
-                                ),
-                        ),
-                )
-                .child(
-                    div()
-                        .v_flex()
-                        .flex_1()
-                        .min_h_0()
-                        .px(px(18.))
-                        .pt(px(8.))
-                        .gap(px(18.))
-                        .child(
-                            div()
-                                .h_flex()
-                                .items_start()
-                                .justify_between()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .h_flex()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .min_h(px(42.))
-                                        .flex_wrap()
-                                        .gap_2()
-                                        .items_center()
-                                        .debug_selector(|| "page-heading".into())
-                                        .child(
-                                            div()
-                                                .text_size(px(22. * self.prefs.scale))
-                                                .font_weight(FontWeight::BOLD)
-                                                .child(self.text(titles[self.page])),
-                                        )
-                                        .when(
-                                            self.page == 2
-                                                && (self.book_detail_open || self.editing),
-                                            |d| {
-                                                d.child(
-                                                    Button::new("book-back")
-                                                        .debug_selector(|| "book-back".into())
-                                                        .ghost()
-                                                        .xsmall()
-                                                        .h(px(32.))
-                                                        .max_w_full()
-                                                        .overflow_hidden()
-                                                        .label(self.text("← 生词汇总"))
-                                                        .on_click(cx.listener(
-                                                            |this, _, window, cx| {
-                                                                this.navigate(2, window, cx)
-                                                            },
-                                                        )),
-                                                )
-                                            },
-                                        )
-                                        .when(
-                                            self.page == 0 && !self.nav.history.is_empty(),
-                                            |d| {
-                                                d.child(
-                                                    Button::new("back")
-                                                        .debug_selector(|| "graph-back".into())
-                                                        .max_w_full()
-                                                        .overflow_hidden()
-                                                        .tooltip(self.format_text(
-                                                            "← 返回 {0}",
-                                                            &[self.nav.history.last().map(|v| v.0.as_str()).unwrap_or("")],
-                                                        ))
-                                                        .child(
-                                                            div().min_w_0().truncate().child(
-                                                                self.format_text(
-                                                                    "← 返回 {0}",
-                                                                    &[self.nav.history.last().map(|v| v.0.as_str()).unwrap_or("")],
-                                                                ),
-                                                            ),
-                                                        )
-                                                        .ghost()
-                                                        .on_click(cx.listener(
-                                                            |this, _, window, cx| {
-                                                                this.back(window, cx)
-                                                            },
-                                                        )),
-                                                )
-                                            },
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .h_flex()
-                                        .flex_shrink_0()
-                                        .gap(px(3.))
-                                        .p_1()
-                                        .debug_selector(|| "primary-nav".into())
-                                        .rounded(px(14.))
-                                        .bg(self.surface(if self.prefs.dark { 0.8 } else { 0.69 }))
-                                        .border_1()
-                                        .border_color(self.surface(0.88))
-                                        .children(
-                                            [
-                                                ("单词查询", 0, "icons/search.svg"),
-                                                ("AI翻译", 1, "icons/languages.svg"),
-                                                ("生词本", 2, "icons/book-open.svg"),
-                                                ("背单词", 4, "icons/graduation-cap.svg"),
-                                                ("设置", 3, "icons/settings-2.svg"),
-                                            ]
-                                            .into_iter()
-                                            .map(
-                                                |(title, page, path)| {
-                                                    Button::new(("nav", page))
-                                                        .debug_selector(move || format!("primary-nav-{page}"))
-                                                        .xsmall()
-                                                        .ghost()
-                                                        .h(px(32.))
-                                                        .when(compact, |b| b.w(px(36.)))
-                                                        .px(px(if compact { 8. } else { 14. }))
-                                                        .rounded(px(9.))
-                                                        .gap(px(8.))
-                                                        .font_weight(FontWeight::SEMIBOLD)
-                                                        .text_color(rgb(if self.prefs.dark {
-                                                            0xc8e1e2
-                                                        } else {
-                                                            0x36565b
-                                                        }))
-                                                        .when(!compact, |b| {
-                                                            b.child(
-                                                                div()
-                                                                    .text_size(px(
-                                                                        14. * self.prefs.scale
-                                                                    ))
-                                                                    .line_height(relative(1.))
-                                                                    .child(self.text(title)),
-                                                            )
-                                                        })
-                                                        .tooltip(self.text(title))
-                                                        .icon(
-                                                            Icon::default()
-                                                                .path(path)
-                                                                .size(px(14.)),
-                                                        )
-                                                        .when(page == self.page, |b| {
-                                                            b.selected(true)
-                                                                .bg(self.soft_accent())
-                                                                .text_color(rgb(self
-                                                                    .prefs
-                                                                    .accent()))
-                                                                .border_1()
-                                                                .border_color(
-                                                                    Hsla::from(rgb(self
-                                                                        .prefs
-                                                                        .accent()))
-                                                                    .alpha(0.12),
-                                                                )
-                                                        })
-                                                        .on_click(cx.listener(
-                                                            move |this, _, window, cx| {
-                                                                this.navigate(page, window, cx)
-                                                            },
-                                                        ))
-                                                },
-                                            ),
-                                        ),
-                                ),
-                        )
-                        .when(!self.error.is_empty(), |d| {
-                            d.child(
+                .rounded_tl(tl)
+                .rounded_tr(tr)
+                .rounded_br(br)
+                .rounded_bl(bl)
+                .object_fit(ObjectFit::Fill),
+            )
+            .text_color(rgb(if self.prefs.dark { 0xe6f6f4 } else { 0x16383e }))
+            .font_family(self.prefs.font.clone())
+            .text_size(px(15. * self.prefs.scale))
+            .when(!uses_system_caption, |root| {
+                root.child(window_chrome::title_bar(
+                    brand,
+                    self.caption_background(),
+                    self.title_bar_border(),
+                    self.prefs.dark,
+                    &self.prefs.language,
+                    (tl, tr),
+                    window,
+                    cx,
+                ))
+            })
+            .child(
+                div()
+                    .v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .px(px(18.))
+                    .pt(px(12.))
+                    .gap(px(18.))
+                    .child(
+                        div()
+                            .h_flex()
+                            .items_start()
+                            .justify_between()
+                            .gap_2()
+                            .child(
                                 div()
-                                    .text_size(px(12.))
-                                    .text_color(rgb(0xb54d61))
-                                    .child(self.text(&self.error)),
-                            )
-                        })
-                        .children(
-                            self.request_errors
-                                .iter()
-                                .filter(|(key, _)| {
-                                    !key.starts_with("lookup-")
-                                        || **key == format!("lookup-{}", self.nav.source)
-                                })
-                                .map(|(_, e)| {
-                                    self.note(e.clone())
-                                        .text_color(rgb(0xb54d61))
-                                        .into_any_element()
-                                }),
-                        )
-                        .when(
-                            !self.status.is_empty() && self.status != "内容已保存",
-                            |d| d.child(self.note(self.status.clone())),
-                        )
-                        .when(self.leave_page.is_some(), |d| {
-                            d.child(
-                                self.card("")
-                                    .child(self.text("当前笔记尚未保存，是否放弃修改？"))
+                                    .h_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .min_h(px(42.))
+                                    .flex_wrap()
+                                    .gap_2()
+                                    .items_center()
+                                    .debug_selector(|| "page-heading".into())
                                     .child(
                                         div()
-                                            .h_flex()
-                                            .gap_2()
-                                            .child(
-                                                Button::new("discard")
-                                                    .label(self.text("放弃修改"))
+                                            .text_size(px(22. * self.prefs.scale))
+                                            .font_weight(FontWeight::BOLD)
+                                            .child(self.text(titles[self.page])),
+                                    )
+                                    .when(
+                                        self.page == 2
+                                            && (self.book_detail_open || self.editing),
+                                        |d| {
+                                            d.child(
+                                                Button::new("book-back")
+                                                    .debug_selector(|| "book-back".into())
+                                                    .ghost()
+                                                    .xsmall()
+                                                    .h(px(32.))
+                                                    .max_w_full()
+                                                    .overflow_hidden()
+                                                    .label(self.text("← 生词汇总"))
                                                     .on_click(cx.listener(
                                                         |this, _, window, cx| {
-                                                            this.discard_and_leave(window, cx);
+                                                            this.navigate(2, window, cx)
                                                         },
                                                     )),
                                             )
-                                            .child(
-                                                Button::new("keep-editing")
-                                                    .label(self.text("继续编辑"))
-                                                    .on_click(cx.listener(|this, _, _, cx| {
-                                                        this.leave_page = None;
-                                                        this.pending_lookup = None;
-                                                        cx.notify();
-                                                    })),
-                                            ),
+                                        },
+                                    )
+                                    .when(
+                                        self.page == 0 && !self.nav.history.is_empty(),
+                                        |d| {
+                                            d.child(
+                                                Button::new("back")
+                                                    .debug_selector(|| "graph-back".into())
+                                                    .max_w_full()
+                                                    .overflow_hidden()
+                                                    .tooltip(self.format_text(
+                                                        "← 返回 {0}",
+                                                        &[self.nav.history.last().map(|v| v.0.as_str()).unwrap_or("")],
+                                                    ))
+                                                    .child(
+                                                        div().min_w_0().truncate().child(
+                                                            self.format_text(
+                                                                "← 返回 {0}",
+                                                                &[self.nav.history.last().map(|v| v.0.as_str()).unwrap_or("")],
+                                                            ),
+                                                        ),
+                                                    )
+                                                    .ghost()
+                                                    .on_click(cx.listener(
+                                                        |this, _, window, cx| {
+                                                            this.back(window, cx)
+                                                        },
+                                                    )),
+                                            )
+                                        },
                                     ),
                             )
-                        })
-                        .child(
+                            .child(
+                                div()
+                                    .h_flex()
+                                    .flex_shrink_0()
+                                    .gap(px(3.))
+                                    .p_1()
+                                    .debug_selector(|| "primary-nav".into())
+                                    .rounded(px(14.))
+                                    .bg(self.surface(if self.prefs.dark { 0.8 } else { 0.69 }))
+                                    .border_1()
+                                    .border_color(self.surface(0.88))
+                                    .children(
+                                        [
+                                            ("单词查询", 0, "icons/search.svg"),
+                                            ("AI翻译", 1, "icons/languages.svg"),
+                                            ("生词本", 2, "icons/book-open.svg"),
+                                            ("背单词", 4, "icons/graduation-cap.svg"),
+                                            ("设置", 3, "icons/settings-2.svg"),
+                                        ]
+                                        .into_iter()
+                                        .map(
+                                            |(title, page, path)| {
+                                                Button::new(("nav", page))
+                                                    .debug_selector(move || format!("primary-nav-{page}"))
+                                                    .xsmall()
+                                                    .ghost()
+                                                    .h(px(32.))
+                                                    .when(compact, |b| b.w(px(36.)))
+                                                    .px(px(if compact { 8. } else { 14. }))
+                                                    .rounded(px(9.))
+                                                    .gap(px(8.))
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(rgb(if self.prefs.dark {
+                                                        0xc8e1e2
+                                                    } else {
+                                                        0x36565b
+                                                    }))
+                                                    .when(!compact, |b| {
+                                                        b.child(
+                                                            div()
+                                                                .text_size(px(
+                                                                    14. * self.prefs.scale
+                                                                ))
+                                                                .line_height(relative(1.))
+                                                                .child(self.text(title)),
+                                                        )
+                                                    })
+                                                    .tooltip(self.text(title))
+                                                    .icon(
+                                                        Icon::default()
+                                                            .path(path)
+                                                            .size(px(14.)),
+                                                    )
+                                                    .when(page == self.page, |b| {
+                                                        b.selected(true)
+                                                            .bg(self.soft_accent())
+                                                            .text_color(rgb(self
+                                                                .prefs
+                                                                .accent()))
+                                                            .border_1()
+                                                            .border_color(
+                                                                Hsla::from(rgb(self
+                                                                    .prefs
+                                                                    .accent()))
+                                                                .alpha(0.12),
+                                                            )
+                                                    })
+                                                    .on_click(cx.listener(
+                                                        move |this, _, window, cx| {
+                                                            this.navigate(page, window, cx)
+                                                        },
+                                                    ))
+                                            },
+                                        ),
+                                    ),
+                            ),
+                    )
+                    .when(!self.error.is_empty(), |d| {
+                        d.child(
                             div()
-                                .id("page-scroll")
-                                .track_scroll(&self.page_scroll)
-                                .debug_selector(|| "page-scroll".into())
-                                .flex_1()
-                                .min_h_0()
-                                .overflow_y_scroll()
-                                .when(self.page == 2 && self.book_detail_open && !self.editing, |d| {
-                                    d.track_focus(&self.list_focus)
-                                })
-                                .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
-                                    // Navigation replaces the clicked card before the second
-                                    // click. Its old position may be below the new detail card.
-                                    if this.page == 2
-                                        && this.book_detail_open
-                                        && !this.editing
-                                        && event.click_count() == 2
-                                        && this.book_opened_by_click.is_some_and(|time| {
-                                            time.elapsed() < Duration::from_millis(600)
-                                        })
-                                    {
-                                        this.edit(this.selected_entry(), window, cx);
-                                    }
-                                }))
-                                .child(page),
-                        ),
-                )
-                .child(
-                    div()
-                        .h(px((18. * self.prefs.scale + 8.).max(27.)))
-                        .flex_shrink_0()
-                        .bg(self.surface(if self.prefs.dark { 0.8 } else { 0.69 }))
-                        .px_4()
-                        .border_t_1()
-                        .border_color(self.line())
-                        .child(self.note("● 离线优先字典  |  为从容学习而设计")),
-                ),
-        )
+                                .text_size(px(12.))
+                                .text_color(rgb(0xb54d61))
+                                .child(self.text(&self.error)),
+                        )
+                    })
+                    .children(
+                        self.request_errors
+                            .iter()
+                            .filter(|(key, _)| {
+                                !key.starts_with("lookup-")
+                                    || **key == format!("lookup-{}", self.nav.source)
+                            })
+                            .map(|(_, e)| {
+                                self.note(e.clone())
+                                    .text_color(rgb(0xb54d61))
+                                    .into_any_element()
+                            }),
+                    )
+                    .when(
+                        !self.status.is_empty() && self.status != "内容已保存",
+                        |d| d.child(self.note(self.status.clone())),
+                    )
+                    .when(self.leave_page.is_some(), |d| {
+                        d.child(
+                            self.card("")
+                                .child(self.text("当前笔记尚未保存，是否放弃修改？"))
+                                .child(
+                                    div()
+                                        .h_flex()
+                                        .gap_2()
+                                        .child(
+                                            Button::new("discard")
+                                                .label(self.text("放弃修改"))
+                                                .on_click(cx.listener(
+                                                    |this, _, window, cx| {
+                                                        this.discard_and_leave(window, cx);
+                                                    },
+                                                )),
+                                        )
+                                        .child(
+                                            Button::new("keep-editing")
+                                                .label(self.text("继续编辑"))
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.leave_page = None;
+                                                    this.pending_lookup = None;
+                                                    cx.notify();
+                                                })),
+                                        ),
+                                ),
+                        )
+                    })
+                    .child(
+                        div()
+                            .id("page-scroll")
+                            .track_scroll(&self.page_scroll)
+                            .debug_selector(|| "page-scroll".into())
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .when(self.page == 2 && self.book_detail_open && !self.editing, |d| {
+                                d.track_focus(&self.list_focus)
+                            })
+                            .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                                // Navigation replaces the clicked card before the second
+                                // click. Its old position may be below the new detail card.
+                                if this.page == 2
+                                    && this.book_detail_open
+                                    && !this.editing
+                                    && event.click_count() == 2
+                                    && this.book_opened_by_click.is_some_and(|time| {
+                                        time.elapsed() < Duration::from_millis(600)
+                                    })
+                                {
+                                    this.edit(this.selected_entry(), window, cx);
+                                }
+                            }))
+                            .child(page),
+                    ),
+            )
+            .child(
+                div()
+                    .h(px((18. * self.prefs.scale + 8.).max(27.)))
+                    .flex_shrink_0()
+                    .rounded_br(br)
+                    .rounded_bl(bl)
+                    .bg(self.surface(if self.prefs.dark { 0.8 } else { 0.69 }))
+                    .px_4()
+                    .border_t_1()
+                    .border_color(self.line())
+                    .child(self.note("● 离线优先字典  |  为从容学习而设计")),
+            )
     }
 }

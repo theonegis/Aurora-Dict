@@ -110,9 +110,11 @@ impl AssetSource for Assets {
             "icons/chevron-down.svg" => r#"<path d="m6 9 6 6 6-6"/>"#,
             "icons/chevron-right.svg" => r#"<path d="m9 6 6 6-6 6"/>"#,
             "icons/window-minimize.svg" => r#"<path d="M4 12h16"/>"#,
-            "icons/window-maximize.svg" => r#"<rect x="5" y="5" width="14" height="14"/>"#,
+            "icons/window-maximize.svg" => {
+                r#"<rect x="5" y="5" width="14" height="14" rx="1.5"/>"#
+            }
             "icons/window-restore.svg" => {
-                r#"<path d="M9 5V3h12v12h-2"/><rect x="3" y="8" width="13" height="13"/>"#
+                r#"<path d="M9 5V4.5A1.5 1.5 0 0 1 10.5 3h9A1.5 1.5 0 0 1 21 4.5v9A1.5 1.5 0 0 1 19.5 15H19"/><rect x="3" y="8" width="13" height="13" rx="1.5"/>"#
             }
             "icons/window-close.svg" => r#"<path d="m5 5 14 14M19 5 5 19"/>"#,
             "icons/check.svg" => r#"<path d="m4 12 5 5L20 6"/>"#,
