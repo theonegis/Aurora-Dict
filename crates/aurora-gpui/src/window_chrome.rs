@@ -22,7 +22,7 @@ pub const WINDOWS_CONTROL_ICON_SIZE: f32 = 12.;
 
 /// Avoid a separate DWM transition of the native frame while GPUI restores
 /// its rendering surface. This setting applies only to this window.
-#[cfg(target_os = "windows")]
+#[cfg(all(target_os = "windows", not(test)))]
 pub fn configure_window_transitions(window: &Window) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use std::ffi::c_void;

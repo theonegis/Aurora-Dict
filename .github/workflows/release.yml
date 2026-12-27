@@ -97,6 +97,7 @@ jobs:
       contents: read
     with:
       release-build: true
+      macos-arm64-runner: macos-15-intel
 
   publish-release:
     name: Upload and publish verified installers

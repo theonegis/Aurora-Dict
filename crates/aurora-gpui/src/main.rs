@@ -2040,7 +2040,9 @@ fn open_desktop(services: AppHandle, prefs_path: PathBuf, cx: &mut App) {
     // to reveal it. Activate only after that initial draw has completed.
     window
         .update(cx, |_, window, _| {
-            #[cfg(target_os = "windows")]
+            // GPUI's test windows have no HWND. Configure DWM only for the
+            // real native executable, while retaining the startup activation test.
+            #[cfg(all(target_os = "windows", not(test)))]
             window_chrome::configure_window_transitions(window);
             window.activate_window();
         })

@@ -86,6 +86,8 @@ python3 scripts/package-gpui.py --target x86_64-unknown-linux-gnu \
 
 GitHub ARM runner 容量不足时，可使用 `Recover GPUI macOS release installer` 在 Intel runner 上交叉编译 ARM64。要一起发布已完成的其他平台，填写 `source-run-id` 并开启 `publish`。流程校验该运行的源码提交与标签一致，且 Windows、Linux、macOS Intel 三个任务均已成功，然后收集对应云端产物，核对五个安装包完整后发布草稿。
 
+正式发布当前通过 Intel runner 交叉编译 macOS ARM64，服务与界面测试由同一流水线的 macOS Intel 任务执行。发布仍要求全部平台任务通过。打包前使用 `lipo` 检查应用和 AI 引擎均为目标架构。手动运行 `GPUI desktop checks` 时，可通过 `macos-arm64-runner` 选择原生 ARM runner 或 Intel 交叉编译。
+
 打包器自动删除暂存目录。保存所需安装包后可执行下列命令清理编译缓存；AI 引擎文件可保留供下一次构建使用：
 
 ```sh

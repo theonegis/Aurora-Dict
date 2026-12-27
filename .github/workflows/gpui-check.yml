@@ -39,11 +39,19 @@ on:
         type: boolean
         default: false
         description: Build optimized installers
+      macos-arm64-runner:
+        type: choice
+        default: macos-15
+        options: [macos-15, macos-15-intel]
+        description: Use Intel cross-compilation if ARM runners have no capacity
   workflow_call:
     inputs:
       release-build:
         type: boolean
         default: false
+      macos-arm64-runner:
+        type: string
+        default: macos-15
 permissions:
   contents: read
 concurrency:
@@ -58,7 +66,7 @@ jobs:
       matrix:
         include:
           - name: macOS Apple Silicon
-            runner: macos-15
+            runner: ${{ inputs.macos-arm64-runner || 'macos-15' }}
             target: aarch64-apple-darwin
             extension: ""
           - name: macOS Intel
@@ -87,6 +95,8 @@ jobs:
         with:
           lfs: true
       - uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          targets: ${{ matrix.target }}
       - name: Install Linux native dependencies
         if: runner.os == 'Linux'
         run: |
@@ -107,12 +117,15 @@ jobs:
         if: runner.os == 'Windows'
         run: cargo test --locked --manifest-path tests/window-resize/Cargo.toml
       - name: Test independent desktop services
+        # The Intel macOS matrix job tests the same source when ARM is cross-built.
+        if: matrix.target != 'aarch64-apple-darwin' || matrix.runner != 'macos-15-intel'
         shell: bash
         run: |
           flags=()
           if [[ "$AURORA_PROFILE" == release ]]; then flags+=(--release); fi
           cargo test --locked --target "${{ matrix.target }}" --manifest-path crates/aurora-desktop-services/Cargo.toml "${flags[@]}"
       - name: Test native UI state and interactions
+        if: matrix.target != 'aarch64-apple-darwin' || matrix.runner != 'macos-15-intel'
         shell: bash
         run: |
           flags=()
@@ -130,6 +143,16 @@ jobs:
           AURORA_BUILD_LLAMA_FROM_SOURCE: '1'
           CMAKE_BUILD_PARALLEL_LEVEL: '2'
         run: bash scripts/prepare-llama-sidecar.sh ${{ matrix.target }}
+      - name: Verify macOS executable and AI engine architectures
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          AURORA_MAC_TARGET: ${{ matrix.target }}
+        run: |
+          expected_arch=x86_64
+          if [[ "$AURORA_MAC_TARGET" == aarch64-* ]]; then expected_arch=arm64; fi
+          lipo "$CARGO_TARGET_DIR/${{ matrix.target }}/$AURORA_PROFILE/aurora-gpui" -verify_arch "$expected_arch"
+          lipo "binaries/llama-server-${{ matrix.target }}" -verify_arch "$expected_arch"
       - name: Package native preview installers
         shell: bash
         run: |
