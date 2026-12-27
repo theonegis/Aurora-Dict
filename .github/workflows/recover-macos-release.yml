@@ -8,9 +8,18 @@ on:
         required: true
         default: v3.1.0
         type: string
+      source-run-id:
+        description: Completed workflow with successful Windows, Linux and Intel macOS installers
+        default: ""
+        type: string
+      publish:
+        description: Combine those installers with ARM64 and publish the complete release
+        default: false
+        type: boolean
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   # Serialize asset changes with the main release workflow for this tag.
@@ -39,8 +48,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
+          SOURCE_RUN_ID: ${{ inputs.source-run-id }}
+          PUBLISH_COMPLETE_SET: ${{ inputs.publish }}
         run: |
           set -euo pipefail
+          if [[ "${PUBLISH_COMPLETE_SET:-false}" == true && -z "${SOURCE_RUN_ID:-}" ]]; then
+            echo "Publishing the complete release requires a source run ID." >&2
+            exit 2
+          fi
           [[ -f crates/aurora-gpui/Cargo.toml ]] || {
             echo "Recovery requires a GPUI release tag." >&2
             exit 2
@@ -59,10 +74,35 @@ jobs:
             exit 2
           }
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Validate completed source installers
+        if: inputs.publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source-run-id }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]] || exit 2
+          gh run view "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --json headSha,jobs > "$RUNNER_TEMP/source-run.json"
+          python3 - "$RUNNER_TEMP/source-run.json" <<'PY'
+          import json, subprocess, sys
+          from pathlib import Path
+          run = json.loads(Path(sys.argv[1]).read_text())
+          source = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          if run['headSha'] != source:
+              raise SystemExit('Artifact source differs from the release tag.')
+          jobs = {job['name'].split(' / ')[-1]: job for job in run['jobs']}
+          for platform in ['Windows x64', 'Linux x64', 'macOS Intel']:
+              job = jobs.get(platform, {})
+              if job.get('status') != 'completed' or job.get('conclusion') != 'success':
+                  raise SystemExit('Source installer job has not succeeded: ' + platform)
+          print('Verified the source commit and successful Windows, Linux and Intel macOS jobs.')
+          PY
       - uses: dtolnay/rust-toolchain@1.100.0
         with:
           targets: aarch64-apple-darwin
       - name: Test native services and UI on the Intel host
+        if: ${{ !inputs.publish }}
         run: |
           cargo test --locked --manifest-path crates/aurora-desktop-services/Cargo.toml
           cargo test --locked --manifest-path crates/aurora-gpui/Cargo.toml --lib --bin aurora-gpui
@@ -84,6 +124,7 @@ jobs:
             --sidecar binaries/llama-server-aarch64-apple-darwin \
             --out "$RUNNER_TEMP/aurora-recovery-installers"
       - name: Upload the verified installer while the release is still a draft
+        if: ${{ !inputs.publish }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -95,6 +136,36 @@ jobs:
             exit 2
           }
           gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/aurora-recovery-installers/"*.dmg --clobber
+      - uses: actions/download-artifact@v4
+        if: inputs.publish
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source-run-id }}
+          pattern: gpui-preview-x86_64-*
+          path: ${{ runner.temp }}/aurora-recovery-installers
+          merge-multiple: true
+      - name: Publish the complete verified installer set
+        if: inputs.publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" == true ]] || exit 2
+          python3 - "$RUNNER_TEMP/aurora-recovery-installers" "$RELEASE_TAG" <<'PY'
+          from pathlib import Path
+          import sys
+          root, version = Path(sys.argv[1]), sys.argv[2][1:]
+          expected = {f'aurora-dict_{version}_{suffix}' for suffix in [
+              'macos_aarch64.dmg', 'macos_x64.dmg', 'windows_x64_setup.exe',
+              'linux_amd64.deb', 'linux_x86_64.rpm']}
+          files = list(root.iterdir())
+          if {p.name for p in files} != expected or any(not p.is_file() or p.stat().st_size == 0 for p in files):
+              raise SystemExit('Expected all five nonempty installers for this version.')
+          PY
+          gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/aurora-recovery-installers/"* --clobber
+          gh release edit "$RELEASE_TAG" --draft=false --latest
       - name: Clean generated build files
         if: always()
         shell: bash
@@ -102,3 +173,4 @@ jobs:
           rm -rf "$CARGO_TARGET_DIR"
           rm -rf "${TMPDIR:-/tmp}/aurora-dict-llama.cpp"
           rm -rf "$RUNNER_TEMP/aurora-recovery-installers"
+          rm -f "$RUNNER_TEMP/source-run.json"

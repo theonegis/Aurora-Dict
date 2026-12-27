@@ -84,6 +84,8 @@ python3 scripts/package-gpui.py --target x86_64-unknown-linux-gnu \
 
 `crates/aurora-gpui/Cargo.toml` 是桌面版本来源，与 `aurora-desktop-services` 版本保持一致。相关提交运行四个平台的测试与安装包构建；正式发布使用与源码版本匹配的新标签，所有五个桌面安装包齐全后发布草稿。已发布标签保持原样。macOS 补发流程仅支持 GPUI 标签，核对版本、标签源码和草稿状态后构建；历史版本可从 Git 标签取回当时的源码与工作流。
 
+GitHub ARM runner 容量不足时，可使用 `Recover GPUI macOS release installer` 在 Intel runner 上交叉编译 ARM64。要一起发布已完成的其他平台，填写 `source-run-id` 并开启 `publish`。流程校验该运行的源码提交与标签一致，且 Windows、Linux、macOS Intel 三个任务均已成功，然后收集对应云端产物，核对五个安装包完整后发布草稿。
+
 打包器自动删除暂存目录。保存所需安装包后可执行下列命令清理编译缓存；AI 引擎文件可保留供下一次构建使用：
 
 ```sh

@@ -1,8 +1,10 @@
 """Execute the recovery workflow guards in disposable Git repositories."""
 import os
+import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -22,17 +24,23 @@ class RecoveryGuards(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         (self.root / 'empty-hooks').mkdir()
+        (self.root / 'tmp').mkdir()
         self.git('init', '-q')
         tools = self.root / 'tools'
         tools.mkdir()
         gh = tools / 'gh'
         gh.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> gh-calls.log\n'
-                      'if [[ "$1 $2" == "release view" ]]; then printf "%s\\n" "$DRAFT_STATUS"; fi\n', encoding='utf-8', newline='\n')
+                      'if [[ "$1 $2" == "release view" ]]; then printf "%s\\n" "$DRAFT_STATUS"; fi\n'
+                      'if [[ "$1 $2" == "run view" ]]; then cat "$SOURCE_RUN_JSON"; fi\n', encoding='utf-8', newline='\n')
         gh.chmod(0o755)
+        python = tools / 'python3'
+        python.write_text('#!/usr/bin/env bash\nexec "$RECOVERY_TEST_PYTHON" "$@"\n', encoding='utf-8', newline='\n')
+        python.chmod(0o755)
         self.environment = dict(os.environ, PATH=str(tools) + os.pathsep + os.environ['PATH'],
                                 RELEASE_TAG='v3.0.1', GITHUB_OUTPUT='output.txt',
-                                DRAFT_STATUS='true', RUNNER_TEMP='tmp')
+                                DRAFT_STATUS='true', RUNNER_TEMP='tmp', GITHUB_REPOSITORY='example/dict')
         self.environment.pop('BASH_ENV', None)
+        self.environment['RECOVERY_TEST_PYTHON'] = Path(sys.executable).as_posix()
         self.bash = shutil.which('bash')
         if os.name == 'nt':
             git = Path(shutil.which('git'))
@@ -104,5 +112,58 @@ class RecoveryGuards(unittest.TestCase):
         self.environment['DRAFT_STATUS'] = 'false'
         result = self.run_step('Upload the verified installer while the release is still a draft')
         self.assertEqual(result.returncode, 2)
+        result = self.run_step('Publish the complete verified installer set')
+        self.assertEqual(result.returncode, 2)
         calls = (self.root / 'gh-calls.log').read_text().splitlines()
         self.assertFalse(any(call.startswith('release upload') for call in calls))
+
+    def artifact_run(self, sha=None, status='completed', conclusion='success'):
+        source = sha or self.git('rev-parse', 'HEAD').stdout.strip()
+        run = {'headSha': source, 'jobs': [
+            {'name': 'GPUI native installers / ' + name, 'status': status, 'conclusion': conclusion}
+            for name in ['Windows x64', 'Linux x64', 'macOS Intel']]}
+        run['jobs'].append({'name': 'GPUI native installers / macOS Apple Silicon',
+                            'status': 'completed', 'conclusion': 'cancelled'})
+        (self.root / 'artifact-run.json').write_text(json.dumps(run))
+        self.environment.update(SOURCE_RUN_ID='123', SOURCE_RUN_JSON='artifact-run.json')
+
+    def test_complete_publish_requires_source_run(self):
+        self.source()
+        self.environment['PUBLISH_COMPLETE_SET'] = 'true'
+        result = self.run_step('Validate immutable source and draft release')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('source run ID', result.stderr)
+
+    def test_successful_source_platforms_allow_arm_capacity_recovery(self):
+        self.source()
+        self.artifact_run()
+        result = self.run_step('Validate completed source installers')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_artifacts_from_another_commit_are_rejected(self):
+        self.source()
+        self.artifact_run(sha='0' * 40)
+        result = self.run_step('Validate completed source installers')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('source differs', result.stderr)
+
+    def test_failed_or_unfinished_source_platform_is_rejected(self):
+        self.source()
+        for status, conclusion in [('in_progress', None), ('completed', 'failure'), ('completed', 'cancelled')]:
+            self.artifact_run(status=status, conclusion=conclusion)
+            result = self.run_step('Validate completed source installers')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('has not succeeded', result.stderr)
+
+    def test_complete_publish_requires_all_five_versioned_installers(self):
+        output = self.root / 'tmp/aurora-recovery-installers'
+        output.mkdir()
+        (output / 'aurora-dict_3.0.1_macos_aarch64.dmg').write_text('test installer')
+        result = self.run_step('Publish the complete verified installer set')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('release upload', (self.root / 'gh-calls.log').read_text())
+        for suffix in ['macos_x64.dmg', 'windows_x64_setup.exe', 'linux_amd64.deb', 'linux_x86_64.rpm']:
+            (output / ('aurora-dict_3.0.1_' + suffix)).write_text('test installer')
+        result = self.run_step('Publish the complete verified installer set')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('release edit v3.0.1 --draft=false --latest', (self.root / 'gh-calls.log').read_text())
