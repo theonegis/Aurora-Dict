@@ -1,6 +1,6 @@
 # 极光字典移动版：下载与安装
 
-中文名 **极光字典**，英文名 **Aurora Dict**。移动版当前安装包为 **3.0.1**，与桌面版同版本发布，移动安装包集中在 [v3.0.1 Release](https://github.com/theonegis/Aurora-Dict/releases/tag/v3.0.1)。本仓库仅分发移动端编译产物，不包含 Flutter 移动端源码。
+中文名 **极光字典**，英文名 **Aurora Dict**。移动版当前安装包为 **3.0.1**，移动安装包集中在 [v3.0.1 Release](https://github.com/theonegis/Aurora-Dict/releases/tag/v3.0.1)，支持与桌面 **3.1.0** 同步生词本。本仓库仅分发移动端编译产物，不包含 Flutter 移动端源码。
 
 ## 下载安装包
 

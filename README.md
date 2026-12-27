@@ -1,4 +1,4 @@
-# Aurora Dict 3.0
+# Aurora Dict 3.1
 
 Aurora Dict 是一款为 Linux 用户而做、也同样适用于 macOS 与 Windows 的中英桌面词典。macOS 版本最低支持 macOS 15 Sequoia。
 
@@ -16,7 +16,16 @@ https://github.com/user-attachments/assets/c6b2e15c-7b0e-4599-8178-a265ff665b6c
 
 [下载桌面版](https://github.com/theonegis/Aurora-Dict/releases/latest) · **[Android / iOS 下载与安装教程](MOBILE-INSTALL.md)**
 
-桌面版和移动版当前均为 **3.0.1**，安装包集中在 [v3.0.1 Release](https://github.com/theonegis/Aurora-Dict/releases/tag/v3.0.1)。[Android APK](https://github.com/theonegis/Aurora-Dict/releases/download/v3.0.1/aurora-dict_3.0.1_android_universal.apk) 可直接安装；[iOS IPA](https://github.com/theonegis/Aurora-Dict/releases/download/v3.0.1/aurora-dict_3.0.1_ios_arm64_unsigned.ipa) 需要用自己的 Apple 账号签名，请先阅读安装教程。移动端支持平台返回手势，并可与桌面同步生词本。本仓库仅发布移动端编译产物，移动端源码保持私有。
+桌面版当前为 **3.1.0**，安装包见 [v3.1.0 Release](https://github.com/theonegis/Aurora-Dict/releases/tag/v3.1.0)。移动版继续提供 **3.0.1**：[Android APK](https://github.com/theonegis/Aurora-Dict/releases/download/v3.0.1/aurora-dict_3.0.1_android_universal.apk) 可直接安装；[iOS IPA](https://github.com/theonegis/Aurora-Dict/releases/download/v3.0.1/aurora-dict_3.0.1_ios_arm64_unsigned.ipa) 需要用自己的 Apple 账号签名，请先阅读安装教程。移动端支持平台返回手势，并可与桌面同步生词本。本仓库仅发布移动端编译产物，移动端源码保持私有。
+
+## 桌面 3.1 更新
+
+- 完善三平台标题栏交互，Linux 使用 GTK/Adwaita 风格的窗口按钮，Windows 使用 Fluent 风格控件，macOS 使用系统窗口按钮。
+- 模型下载失败时显示可选择、复制的详细说明，支持一键复制下载地址，设置页保留简短错误摘要。
+- 完善模型断点续传的中英文提示，继续使用已保存进度重试下载。
+- 清理旧桌面构建配置，修复 Windows 窗口句柄调用和资源清单链接问题。
+
+完整更新与平台安装包见 [3.1.0 发布说明](docs/releases/3.1.0.md)。
 
 ## 桌面 3.0 更新
 
