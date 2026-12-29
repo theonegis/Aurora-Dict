@@ -1828,7 +1828,7 @@ fn title_bar_layout_and_linux_gtk_controls_fit_all_scales_and_themes(cx: &mut Te
                     let drag = cx.debug_bounds("title-bar-drag").unwrap();
                     assert_eq!(
                         bar.size.height,
-                        px(platform.title_bar_height()),
+                        px(36.),
                         "Titlebar height changed at {width}/{dark}/{scale}/{language}"
                     );
                     assert!(drag.left() >= bar.left() && drag.right() <= bar.right());

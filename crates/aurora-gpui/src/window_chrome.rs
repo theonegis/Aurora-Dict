@@ -10,9 +10,7 @@ use gpui::{
 };
 use gpui_component::tooltip::Tooltip;
 
-pub const MAC_TITLE_BAR_HEIGHT: f32 = 38.;
-pub const LINUX_TITLE_BAR_HEIGHT: f32 = 38.;
-pub const WINDOWS_TITLE_BAR_HEIGHT: f32 = 34.;
+const TITLE_BAR_HEIGHT: f32 = 36.;
 pub const GTK_CONTROL_SIZE: f32 = 28.;
 pub const GTK_CONTROL_ICON_SIZE: f32 = 14.;
 pub const GTK_CONTROL_GAP: f32 = 6.;
@@ -74,14 +72,6 @@ impl ChromePlatform {
             Self::Windows
         } else {
             Self::Linux
-        }
-    }
-
-    pub const fn title_bar_height(self) -> f32 {
-        match self {
-            Self::Mac => MAC_TITLE_BAR_HEIGHT,
-            Self::Windows => WINDOWS_TITLE_BAR_HEIGHT,
-            Self::Linux => LINUX_TITLE_BAR_HEIGHT,
         }
     }
 
@@ -250,7 +240,7 @@ pub(crate) fn title_bar(
         .debug_selector(|| "title-bar".into())
         .flex()
         .w_full()
-        .h(px(platform.title_bar_height()))
+        .h(px(TITLE_BAR_HEIGHT))
         .flex_shrink_0()
         .items_center()
         .bg(background)
@@ -647,7 +637,7 @@ unsafe fn align_native(native: cocoa::base::id) {
             let target = NSPoint::new(
                 bounds.origin.x + 14. + 20. * i as f64,
                 bounds.origin.y + bounds.size.height
-                    - (f64::from(MAC_TITLE_BAR_HEIGHT) + frame.size.height) * 0.5,
+                    - (f64::from(TITLE_BAR_HEIGHT) + frame.size.height) * 0.5,
             );
             let origin: NSPoint = msg_send![parent, convertPoint:target fromView:content];
             let _: () = msg_send![button, setFrameOrigin:origin];
@@ -663,17 +653,14 @@ mod tests {
     fn platform_button_placement_and_dimensions_match_os_conventions() {
         assert!(ChromePlatform::Mac.controls_on_left());
         assert!(!ChromePlatform::Mac.renders_in_app_controls());
-        assert_eq!(ChromePlatform::Mac.title_bar_height(), 38.);
 
         assert!(!ChromePlatform::Windows.controls_on_left());
         assert!(ChromePlatform::Windows.renders_in_app_controls());
-        assert_eq!(ChromePlatform::Windows.title_bar_height(), 34.);
         assert_eq!(ChromePlatform::Windows.button_width(), 46.);
         assert_eq!(ChromePlatform::Windows.icon_size(), 12.);
 
         assert!(!ChromePlatform::Linux.controls_on_left());
         assert!(ChromePlatform::Linux.renders_in_app_controls());
-        assert_eq!(ChromePlatform::Linux.title_bar_height(), 38.);
         assert_eq!(ChromePlatform::Linux.button_width(), 28.);
         assert_eq!(ChromePlatform::Linux.icon_size(), 14.);
     }
