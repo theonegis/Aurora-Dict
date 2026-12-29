@@ -317,6 +317,15 @@ impl Element for Inline {
 
         state.selection = selection;
 
+        if is_selectable {
+            if let Some(view) = GlobalState::global(cx).text_view_state().cloned() {
+                view.update(cx, |view, _| {
+                    view.inline_layouts
+                        .push((text_layout.clone(), self.text.clone()));
+                });
+            }
+        }
+
         if is_selection || is_selectable {
             window.set_cursor_style(CursorStyle::IBeam, &hitbox);
         }
@@ -356,9 +365,13 @@ impl Element for Inline {
             window.on_mouse_event({
                 let links = self.links.clone();
                 let text_layout = text_layout.clone();
+                let hitbox = hitbox.clone();
 
-                move |event: &MouseUpEvent, phase, _, cx| {
-                    if !bounds.contains(&event.position) || !phase.bubble() {
+                move |event: &MouseUpEvent, phase, window, cx| {
+                    if event.button != gpui::MouseButton::Left
+                        || !hitbox.is_hovered(window)
+                        || !phase.bubble()
+                    {
                         return;
                     }
 

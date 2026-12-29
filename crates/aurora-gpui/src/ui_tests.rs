@@ -957,6 +957,124 @@ fn clicking_graph_word_and_header_back_restores_the_original_entry(cx: &mut Test
     });
 }
 
+fn click_context_item(cx: &mut VisualTestContext, position: Point<Pixels>, item: &'static str) {
+    cx.simulate_mouse_down(position, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(position, MouseButton::Right, Modifiers::none());
+    let bounds = cx.debug_bounds(item).unwrap();
+    cx.simulate_mouse_move(bounds.center(), None, Modifiers::none());
+    cx.simulate_click(bounds.center(), Modifiers::none());
+}
+
+#[gpui::test]
+fn definition_right_click_copies_the_full_drag_selection(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    wait(&view, cx, "book");
+    cx.simulate_resize(size(px(650.), px(700.)));
+    cx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.nav.query = "hotel".into();
+            this.nav.source = 0;
+            this.nav.result =
+                json!({"entries":[{"word":"hotel","translation":"旅馆；瑞士酒店 hotel；宾馆"}]});
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    let row = cx.debug_bounds("markdown-local-hotel-0-0-1").unwrap();
+    let start = point(row.left() + px(1.), row.center().y);
+    let end = start + point(px(140.), px(0.));
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(end, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+    let position = start + point(px(15.), px(0.));
+    click_context_item(cx, position, "popup-item-Integer(2)");
+    cx.update(|_, cx| {
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some("瑞士酒店 hotel"));
+    });
+}
+
+#[gpui::test]
+fn definition_right_click_targets_chinese_and_english_under_pointer(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    wait(&view, cx, "book");
+    cx.simulate_resize(size(px(650.), px(700.)));
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.prefs.dark = true;
+            configure_theme(&this.prefs, Some(window), cx);
+            this.prefs.enabled_sources = vec![0];
+            this.nav.query = "hotel".into();
+            this.nav.source = 0;
+            this.nav.result = json!({"entries":[
+                {"word":"hotel","translation":"瑞士酒店，旅馆；**quiet** room"}
+            ]});
+            this.service_fixtures.insert(
+                "lookup_local".into(),
+                json!({"entries":[{"word":"瑞士酒店","translation":"hotel"}]}),
+            );
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    let first = cx.debug_bounds("markdown-local-hotel-0-0-0").unwrap();
+    let blank = point(first.right() - px(5.), first.center().y);
+    cx.simulate_mouse_down(blank, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(blank, MouseButton::Right, Modifiers::none());
+    assert!(cx.debug_bounds("popup-item-Integer(0)").is_none());
+    let pos = point(first.left() + px(20.), first.center().y);
+    click_context_item(cx, pos, "popup-item-Integer(1)");
+    wait(&view, cx, "selected-lookup");
+    wait(&view, cx, "add");
+    wait(&view, cx, "book");
+    cx.update(|_, cx| {
+        view.update(cx, |this, _| {
+            assert_eq!(this.book.len(), 1);
+            assert_eq!(this.book[0]["word"], "瑞士酒店");
+            this.service_fixtures.insert(
+                "lookup_local".into(),
+                json!({"entries":[{"word":"quiet","translation":"安静"}]}),
+            );
+        });
+    });
+    let second = cx.debug_bounds("markdown-local-hotel-0-0-1").unwrap();
+    let pos = point(second.left() + px(10.), second.center().y);
+    click_context_item(cx, pos, "popup-item-Integer(0)");
+    wait(&view, cx, "lookup-0");
+    cx.update(|_, cx| assert_eq!(view.read(cx).nav.query, "quiet"));
+}
+
+#[gpui::test]
+fn vocabulary_right_click_does_not_leave_a_menu_on_sibling_cards(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    wait(&view, cx, "book");
+    cx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.page = 2;
+            this.book = vec![
+                json!({"id":1,"word":"first"}),
+                json!({"id":2,"word":"second"}),
+            ];
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    let pos = cx.debug_bounds("book-entry-1").unwrap().center();
+    cx.simulate_mouse_down(pos, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(pos, MouseButton::Right, Modifiers::none());
+    assert!(cx.debug_bounds("popup-item-Integer(0)").is_some());
+    cx.update(|_, cx| {
+        view.update(cx, |this, cx| {
+            this.book.pop();
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    let first = cx.debug_bounds("book-entry-0").unwrap();
+    cx.simulate_click(first.center(), Modifiers::none());
+    cx.update(|_, cx| assert!(view.read(cx).book_detail_open));
+}
+
 #[gpui::test]
 fn input_right_click_keeps_copy_and_adds_the_selected_word(cx: &mut TestAppContext) {
     let (_dir, view, cx) = setup(cx);

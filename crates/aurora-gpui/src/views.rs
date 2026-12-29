@@ -171,7 +171,8 @@ impl Desktop {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let text_view = TextView::markdown(id, text, window, cx)
+        let id = id.into();
+        let text_view = TextView::markdown(id.clone(), text, window, cx)
             .selectable(true)
             .style(
                 gpui_component::text::TextViewStyle {
@@ -205,10 +206,17 @@ impl Desktop {
             self.text("复制"),
         ];
         div()
+            .debug_selector(|| format!("markdown-{id}"))
             .text_size(px(15. * self.prefs.scale))
             .child(text_view)
-            .context_menu(move |menu, _, cx| {
-                let raw = selection_view.selected_text(cx).unwrap_or_default();
+            .context_menu_with_id((id, "context-menu"), move |menu, window, cx| {
+                let Some(raw) = selection_view
+                    .selected_text(cx)
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| selection_view.word_at_position(window.mouse_position(), cx))
+                else {
+                    return menu;
+                };
                 let selected = raw
                     .split_whitespace()
                     .collect::<Vec<_>>()
@@ -253,11 +261,12 @@ impl Desktop {
                         }),
                 )
                 .item(
-                    PopupMenuItem::new(labels[2].clone())
-                        .disabled(raw.is_empty())
-                        .on_click(move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(raw.clone()))
-                        }),
+                    PopupMenuItem::new(labels[2].clone()).on_click(move |_, _, cx| {
+                        // Markdown appends newlines for the paragraph and document nodes.
+                        cx.write_to_clipboard(ClipboardItem::new_string(
+                            raw.trim_end_matches('\n').to_owned(),
+                        ))
+                    }),
                 )
             })
             .into_any_element()
@@ -1508,6 +1517,9 @@ impl Desktop {
                         let item = entry.clone();
                         let editing_item = item.clone();
                         let id = item["id"].as_i64();
+                        let menu_id = id
+                            .map(|id| ("book-menu", id as u64))
+                            .unwrap_or(("book-menu-index", i as u64));
                         let view_edit = weak.clone();
                         let view_delete = weak.clone();
                         let edit_label = edit_label.clone();
@@ -1571,7 +1583,7 @@ impl Desktop {
                                 }
                                 cx.notify();
                             }))
-                            .context_menu(move |menu, _, _| {
+                            .context_menu_with_id(menu_id, move |menu, _, _| {
                                 let v = view_edit.clone();
                                 let item = editing_item.clone();
                                 let d = view_delete.clone();

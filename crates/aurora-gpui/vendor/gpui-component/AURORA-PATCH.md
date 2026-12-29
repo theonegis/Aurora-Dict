@@ -11,4 +11,6 @@ Source: https://crates.io/crates/gpui-component/0.5.1
 Other upstream source and locale files remain the published 0.5.1 files.
 
 - InputState offers an opt-in selection context-menu extension after standard editing commands. Masked fields suppress the extension; application callbacks hold weak view references.
-- Popup menu rows expose stable debug selectors for simulated pointer integration tests; rendering and input semantics are unchanged.
+- Popup menu rows expose stable debug selectors for simulated pointer integration tests.
+- `src/menu/context_menu.rs` and `popup_menu.rs` support per-item menu IDs, respect hit testing for clipped and covered elements, and honor the theme's shadow setting.
+- `src/text/text_view.rs` and `inline.rs` expose `word_at_position` using the rendered glyph layouts for Latin words and contiguous Han text. Links only open on visible left clicks.

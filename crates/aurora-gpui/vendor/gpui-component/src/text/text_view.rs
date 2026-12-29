@@ -9,7 +9,8 @@ use gpui::{
     AnyElement, App, AppContext, Bounds, ClipboardItem, Context, Element, ElementId, Entity,
     EntityId, FocusHandle, GlobalElementId, InspectorElementId, InteractiveElement, IntoElement,
     KeyBinding, LayoutId, ListState, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement,
-    Pixels, Point, RenderOnce, SharedString, Size, StyleRefinement, Styled, Timer, Window, div, px,
+    Pixels, Point, RenderOnce, SharedString, Size, StyleRefinement, Styled, TextLayout, Timer,
+    Window, div, px,
 };
 use smol::stream::StreamExt;
 
@@ -228,6 +229,8 @@ pub(crate) struct TextViewState {
     /// Is current in selection.
     is_selecting: bool,
     is_selectable: bool,
+    /// Keep the current frame's rendered text and glyph positions together for hit testing.
+    pub(super) inline_layouts: Vec<(TextLayout, SharedString)>,
     list_state: ListState,
 }
 
@@ -243,6 +246,7 @@ impl TextViewState {
             selection_positions: (None, None),
             is_selecting: false,
             is_selectable: false,
+            inline_layouts: Vec::new(),
             list_state: ListState::new(0, gpui::ListAlignment::Top, px(1000.)),
         }
     }
@@ -533,6 +537,27 @@ impl TextView {
             .filter(|s| !s.is_empty())
     }
 
+    /// Return the word or contiguous Han text under a window position, without moving the selection.
+    pub fn word_at_position(&self, position: Point<Pixels>, cx: &App) -> Option<String> {
+        static WORD: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let word = WORD.get_or_init(|| {
+            regex::Regex::new(r"\p{Han}+|[\p{Latin}\p{M}\d]+(?:['’-][\p{Latin}\p{M}\d]+)*").unwrap()
+        });
+        self.state
+            .read(cx)
+            .inline_layouts
+            .iter()
+            .find_map(|(layout, text)| {
+                if !layout.bounds().contains(&position) {
+                    return None;
+                }
+                let offset = layout.index_for_position(position).ok()?;
+                word.find_iter(text)
+                    .find(|m| m.range().contains(&offset))
+                    .map(|m| m.as_str().to_owned())
+            })
+    }
+
     /// Set custom block actions for code blocks.
     ///
     /// The closure receives the [`CodeBlock`],
@@ -706,6 +731,7 @@ impl Element for TextView {
             state.parent_entity = Some(entity_id);
             state.update_bounds(bounds);
             state.is_selectable = is_selectable;
+            state.inline_layouts.clear();
         });
 
         GlobalState::global_mut(cx)

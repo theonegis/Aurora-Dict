@@ -1272,6 +1272,7 @@ impl Render for PopupMenu {
                 this.dismiss(&Cancel, window, cx);
             }))
             .popover_style(cx)
+            .when(!cx.theme().shadow, |this| this.shadow_none())
             .text_color(cx.theme().popover_foreground)
             .relative()
             .child(

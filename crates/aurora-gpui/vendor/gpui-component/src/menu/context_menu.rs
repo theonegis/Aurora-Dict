@@ -19,7 +19,16 @@ pub trait ContextMenuExt: ParentElement + Styled {
         self,
         f: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
     ) -> ContextMenu<Self> {
-        ContextMenu::new("context-menu", self).menu(f)
+        self.context_menu_with_id("context-menu", f)
+    }
+
+    /// Use a stable ID for each sibling. The menu owns its state outside the wrapped element.
+    fn context_menu_with_id(
+        self,
+        id: impl Into<ElementId>,
+        f: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+    ) -> ContextMenu<Self> {
+        ContextMenu::new(id, self).menu(f)
     }
 }
 
@@ -129,7 +138,7 @@ impl Default for ContextMenuState {
 
 impl<E: ParentElement + Styled + IntoElement + 'static> Element for ContextMenu<E> {
     type RequestLayoutState = ContextMenuState;
-    type PrepaintState = ();
+    type PrepaintState = gpui::Hitbox;
 
     fn id(&self) -> Option<ElementId> {
         Some(self.id.clone())
@@ -222,23 +231,25 @@ impl<E: ParentElement + Styled + IntoElement + 'static> Element for ContextMenu<
         &mut self,
         _: Option<&gpui::GlobalElementId>,
         _: Option<&InspectorElementId>,
-        _: gpui::Bounds<gpui::Pixels>,
+        bounds: gpui::Bounds<gpui::Pixels>,
         request_layout: &mut Self::RequestLayoutState,
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
+        let hitbox = window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal);
         if let Some(element) = &mut request_layout.element {
             element.prepaint(window, cx);
         }
+        hitbox
     }
 
     fn paint(
         &mut self,
         id: Option<&gpui::GlobalElementId>,
         _: Option<&InspectorElementId>,
-        bounds: gpui::Bounds<gpui::Pixels>,
+        _: gpui::Bounds<gpui::Pixels>,
         request_layout: &mut Self::RequestLayoutState,
-        _: &mut Self::PrepaintState,
+        hitbox: &mut Self::PrepaintState,
         window: &mut Window,
         cx: &mut App,
     ) {
@@ -248,6 +259,7 @@ impl<E: ParentElement + Styled + IntoElement + 'static> Element for ContextMenu<
 
         // Take the builder before setting up element state to avoid borrow issues
         let builder = self.menu.clone();
+        let hitbox = hitbox.clone();
 
         self.with_element_state(
             id.unwrap(),
@@ -260,7 +272,7 @@ impl<E: ParentElement + Styled + IntoElement + 'static> Element for ContextMenu<
                 window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                     if phase.bubble()
                         && event.button == MouseButton::Right
-                        && bounds.contains(&event.position)
+                        && hitbox.is_hovered(window)
                     {
                         {
                             let mut shared_state = shared_state.borrow_mut();
