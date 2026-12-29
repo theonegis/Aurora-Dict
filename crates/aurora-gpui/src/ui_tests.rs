@@ -1076,6 +1076,36 @@ fn vocabulary_right_click_does_not_leave_a_menu_on_sibling_cards(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn disabled_paste_does_not_clear_the_translation_selection(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    let text = "translation example";
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.navigate(1, window, cx);
+            this.translation_input.update(cx, |input, cx| {
+                input.set_value(text, window, cx);
+                input.focus(window, cx);
+            });
+        });
+    });
+    cx.run_until_parked();
+    cx.dispatch_action(gpui_component::input::SelectAll);
+    let card = cx.debug_bounds("translation-card").unwrap();
+    let pos = card.origin + point(px(44.), px(36.));
+    cx.simulate_mouse_down(pos, MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(pos, MouseButton::Right, Modifiers::none());
+    assert!(cx.debug_bounds("popup-item-Integer(7)").is_some());
+    let paste = cx.debug_bounds("popup-item-Integer(2)").unwrap();
+    cx.simulate_click(paste.center(), Modifiers::none());
+    let copy = cx.debug_bounds("popup-item-Integer(1)").unwrap();
+    cx.simulate_click(copy.center(), Modifiers::none());
+    cx.update(|_, cx| {
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some(text));
+    });
+}
+
+#[gpui::test]
 fn input_right_click_keeps_copy_and_adds_the_selected_word(cx: &mut TestAppContext) {
     let (_dir, view, cx) = setup(cx);
     wait(&view, cx, "book");

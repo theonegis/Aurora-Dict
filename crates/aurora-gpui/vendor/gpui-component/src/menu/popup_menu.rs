@@ -1273,6 +1273,7 @@ impl Render for PopupMenu {
             }))
             .popover_style(cx)
             .when(!cx.theme().shadow, |this| this.shadow_none())
+            .occlude()
             .text_color(cx.theme().popover_foreground)
             .relative()
             .child(
