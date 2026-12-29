@@ -35,6 +35,7 @@ pub struct Preferences {
     pub width: f32,
     pub height: f32,
     pub suggestions: bool,
+    pub close_to_tray: bool,
     pub cache_limit: usize,
     pub quiz_count: usize,
 }
@@ -66,6 +67,7 @@ impl Default for Preferences {
             width: window_size::DEFAULT_WIDTH,
             height: window_size::DEFAULT_HEIGHT,
             suggestions: true,
+            close_to_tray: true,
             cache_limit: 100,
             quiz_count: 10,
         }

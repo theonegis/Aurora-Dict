@@ -1,4 +1,8 @@
 {
+  "点击关闭按钮时": "When closing the window",
+  "最小化到系统托盘": "Minimize to system tray",
+  "退出应用": "Quit app",
+  "可从托盘菜单退出。系统托盘不可用时，窗口会最小化。": "Quit from the tray menu. If there is no system tray, the window minimizes instead.",
   "AI 复习": "AI review",
   "AI 翻译": "AI translation",
   "AI 提示词": "AI prompts",

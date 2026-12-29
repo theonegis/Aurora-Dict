@@ -2344,6 +2344,31 @@ impl Desktop {
                             .child(language_control),
                         )
                         .child(
+                            self.appearance_section("点击关闭按钮时", String::new(), false)
+                                .child(div().h_flex().flex_wrap().gap_2().children(
+                                    [
+                                        ("close-to-tray", "最小化到系统托盘", true),
+                                        ("close-to-quit", "退出应用", false),
+                                    ]
+                                    .map(|(id, label, to_tray)| {
+                                        div().debug_selector(move || id.into()).child(
+                                            Button::new(id)
+                                                .label(self.text(label))
+                                                .when(self.prefs.close_to_tray == to_tray, |b| b.primary())
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.prefs.close_to_tray = to_tray;
+                                                    this.persist(cx);
+                                                })),
+                                        )
+                                    }),
+                                ))
+                                .when(self.prefs.close_to_tray, |section| {
+                                    section.child(self.note(self.text(
+                                        "可从托盘菜单退出。系统托盘不可用时，窗口会最小化。",
+                                    )))
+                                }),
+                        )
+                        .child(
                             self.appearance_section("界面主题", self.text(selected), false)
                                 .child(swatches),
                         )

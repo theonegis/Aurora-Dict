@@ -1799,7 +1799,7 @@ fn closing_before_resize_idle_flushes_the_latest_dimensions(cx: &mut TestAppCont
     cx.simulate_resize(size(px(730.), px(810.)));
     cx.run_until_parked();
     assert_eq!(Preferences::load(&file).width, 650.);
-    assert!(cx.simulate_close());
+    assert!(!cx.simulate_close(), "Close to tray keeps the window alive");
     cx.run_until_parked();
     let saved = Preferences::load(&file);
     assert_eq!((saved.width, saved.height), (730., 810.));
@@ -1881,6 +1881,27 @@ fn title_bar_layout_and_linux_gtk_controls_fit_all_scales_and_themes(cx: &mut Te
     }
 }
 
+#[gpui::test]
+fn close_options_default_to_tray_and_persist(cx: &mut TestAppContext) {
+    let (dir, view, cx) = setup(cx);
+    let path = dir.path().join("prefs.json");
+    std::fs::write(&path, r#"{"language":"en"}"#).unwrap();
+    assert!(Preferences::load(&path).close_to_tray);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            assert!(this.prefs.close_to_tray);
+            this.navigate(3, window, cx);
+        })
+    });
+    cx.run_until_parked();
+    for (id, enabled) in [("close-to-quit", false), ("close-to-tray", true)] {
+        let button = cx.debug_bounds(id).unwrap();
+        cx.simulate_click(button.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(Preferences::load(&path).close_to_tray, enabled);
+    }
+}
+
 fn prepare_dirty_note(view: &Entity<Desktop>, cx: &mut VisualTestContext) {
     cx.update(|window, cx| {
         view.update(cx, |this, cx| {
@@ -1896,8 +1917,26 @@ fn prepare_dirty_note(view: &Entity<Desktop>, cx: &mut VisualTestContext) {
 }
 
 #[gpui::test]
+fn close_to_tray_keeps_the_draft_until_an_explicit_quit(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = setup(cx);
+    prepare_dirty_note(&view, cx);
+    assert!(!cx.simulate_close());
+    cx.run_until_parked();
+    assert!(!cx.has_pending_prompt());
+    cx.update(|_, cx| {
+        let this = view.read(cx);
+        assert!(this.editing && this.dirty);
+        assert_eq!(this.word.read(cx).value().to_string(), "unsaved");
+        request_quit(cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.has_pending_prompt());
+}
+
+#[gpui::test]
 fn native_close_prompts_before_discarding_dirty_note(cx: &mut TestAppContext) {
     let (_dir, view, cx) = setup(cx);
+    cx.update(|_, cx| view.update(cx, |this, _| this.prefs.close_to_tray = false));
     prepare_dirty_note(&view, cx);
     // Windows caption buttons and macOS traffic lights use the OS close callback.
     assert!(!cx.simulate_close());
@@ -1912,6 +1951,7 @@ fn native_close_prompts_before_discarding_dirty_note(cx: &mut TestAppContext) {
 #[gpui::test]
 fn title_bar_close_button_prompts_before_discarding_dirty_note(cx: &mut TestAppContext) {
     let (_dir, view, cx) = setup(cx);
+    cx.update(|_, cx| view.update(cx, |this, _| this.prefs.close_to_tray = false));
     prepare_dirty_note(&view, cx);
     let close = cx.debug_bounds("caption-close").unwrap();
     cx.simulate_click(close.center(), Modifiers::none());

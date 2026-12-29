@@ -8,6 +8,7 @@ mod audio;
 mod diagnostics;
 mod download_error;
 mod scroll_overlay;
+mod tray;
 mod views;
 mod window_chrome;
 mod window_constraints;
@@ -46,6 +47,8 @@ struct LookupRequest {
     source: usize,
 }
 struct Desktop {
+    tray: Option<tray::Tray>,
+    hidden_in_tray: bool,
     services: AppHandle,
     _native_chrome: window_chrome::Observer,
     _resize_limits: window_constraints::Observer,
@@ -332,47 +335,13 @@ impl Desktop {
         .detach();
         let closing = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
-            let busy = closing
-                .update(cx, |this, cx| {
-                    this.flush_resize_preferences(cx);
-                    if this.pending.contains("save") {
-                        this.error = "正在保存，请稍候。".into();
-                        cx.notify();
-                        true
-                    } else {
-                        false
-                    }
-                })
-                .unwrap_or(false);
-            if busy {
-                return false;
-            }
-            let dirty = closing
-                .update(cx, |this, _| this.editing && this.dirty)
-                .unwrap_or(false);
-            if !dirty {
-                return true;
-            }
-            let language = closing
-                .update(cx, |this, _| this.prefs.language.clone())
-                .unwrap_or_else(|_| "zh".into());
-            let tr = |s: &str| aurora_gpui::locale::text(&language, s);
-            let answer = window.prompt(
-                PromptLevel::Warning,
-                &tr("笔记尚未保存"),
-                Some(&tr("关闭窗口将放弃当前草稿。")),
-                &[tr("继续编辑").as_str(), tr("放弃并关闭").as_str()],
-                cx,
-            );
+            // Leave the native close callback before touching the window again.
             let view = closing.clone();
-            let mut window_context = window.to_async(cx);
+            let mut window_cx = window.to_async(cx);
             cx.spawn(async move |_| {
-                if answer.await == Ok(1) {
-                    let _ = window_context.update(|window, cx| {
-                        let _ = view.update(cx, |this, _| this.dirty = false);
-                        window.remove_window();
-                    });
-                }
+                let _ = view.update_in(&mut window_cx, |this, window, cx| {
+                    this.close_requested(window, cx);
+                });
             })
             .detach();
             false
@@ -410,6 +379,16 @@ impl Desktop {
             .map(|d| d.join("aurora-dictionary.sqlite3").is_file())
             .unwrap_or(false);
         let mut this = Self {
+            tray: if cfg!(test) {
+                None
+            } else {
+                tray::Tray::new(
+                    "Aurora Dict",
+                    include_bytes!("../../../assets/icons/64x64.png"),
+                    prefs.language == "en",
+                )
+            },
+            hidden_in_tray: false,
             _native_chrome: window_chrome::observe(window),
             _resize_limits: window_constraints::observe(window),
             services,
@@ -631,6 +610,20 @@ impl Desktop {
         cx.notify();
     }
     fn poll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        while let Some(action) = self.tray.as_mut().and_then(tray::Tray::poll) {
+            match action {
+                tray::Action::Show => self.show_window(window, cx),
+                tray::Action::Unavailable if self.hidden_in_tray => self.show_window(window, cx),
+                tray::Action::Unavailable => {}
+                tray::Action::Quit => {
+                    if self.hidden_in_tray && (self.dirty || self.pending.contains("save")) {
+                        self.show_window(window, cx);
+                    }
+                    request_quit(cx);
+                    return;
+                }
+            }
+        }
         while let Ok((key, id, reply)) = self.rx.try_recv() {
             let requested_cache_key = self.lookup_keys.remove(&id);
             if self.latest.get(&key) != Some(&id) {
@@ -1532,35 +1525,23 @@ impl Desktop {
         }
     }
     fn close_requested(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.prefs.close_to_tray {
+            request_quit(cx);
+            return;
+        }
         self.flush_resize_preferences(cx);
-        if self.pending.contains("save") {
-            self.error = "正在保存，请稍候。".into();
-            cx.notify();
-            return;
+        if self.tray.as_ref().is_some_and(tray::Tray::available) && tray::hide(window, cx) {
+            self.hidden_in_tray = true;
+        } else {
+            // Keep a taskbar entry when no tray host can bring the window back.
+            // GPUI's test window has no minimize implementation.
+            #[cfg(not(test))]
+            window.minimize_window();
         }
-        if !self.editing || !self.dirty {
-            window.remove_window();
-            return;
-        }
-        let answer = window.prompt(
-            PromptLevel::Warning,
-            &self.text("笔记尚未保存"),
-            Some(&self.text("关闭窗口将放弃当前草稿。")),
-            &[
-                self.text("继续编辑").as_str(),
-                self.text("放弃并关闭").as_str(),
-            ],
-            cx,
-        );
-        cx.spawn_in(window, async move |view, cx| {
-            if answer.await == Ok(1) {
-                let _ = view.update_in(cx, |this, window, _| {
-                    this.dirty = false;
-                    window.remove_window();
-                });
-            }
-        })
-        .detach();
+    }
+    fn show_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.hidden_in_tray = false;
+        tray::show(window, cx);
     }
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
@@ -1630,6 +1611,9 @@ impl Desktop {
         self.lookup(cx);
     }
     fn refresh_locale(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(tray) = self.tray.as_mut() {
+            tray.set_english(self.prefs.language == "en");
+        }
         let mut fonts = cx.text_system().all_font_names();
         fonts.retain(|name| name != &Preferences::default().font);
         fonts.insert(
@@ -1891,7 +1875,11 @@ fn main() {
     let application = Application::new().with_assets(assets);
     application.on_reopen(move |cx| {
         if let Some(window) = cx.windows().first().copied() {
-            let _ = window.update(cx, |_, window, _| window.activate_window());
+            let _ = window.update(cx, |_, window, cx| {
+                if let Some(view) = cx.try_global::<ActiveDesktop>().map(|v| v.0.clone()) {
+                    let _ = view.update(cx, |this, cx| this.show_window(window, cx));
+                }
+            });
         } else {
             open_desktop(reopened_services.clone(), reopened_prefs.clone(), cx);
         }
