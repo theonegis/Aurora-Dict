@@ -47,7 +47,6 @@ impl Desktop {
             .border_color(self.line())
             .selected(selected)
             .when(selected, |b| {
-                // Keep a locked-in answer legible even when the group is disabled.
                 let accent = rgb(self.prefs.accent());
                 let luma = 0.299 * accent.r + 0.587 * accent.g + 0.114 * accent.b;
                 b.primary()
@@ -2075,47 +2074,49 @@ impl Desktop {
                     .child(string(&self.question, "translation"));
                 let correct = self.question["correctIndex"].as_u64().unwrap_or(0) as usize;
                 card = card.child(
-                    ButtonGroup::new("quiz-options")
-                        .layout(Axis::Vertical)
-                        .children(
-                            self.question["options"]
-                                .as_array()
-                                .into_iter()
-                                .flatten()
-                                .enumerate()
-                                .map(|(i, option)| {
-                                    self.choice_button(("option", i), self.choice == Some(i))
-                                        .debug_selector(move || format!("quiz-option-{i}"))
-                                        .h(px(40.))
-                                        .justify_start()
-                                        .px(px(14.))
-                                        .label(format!(
-                                            "{}  {}{}",
-                                            ['A', 'B', 'C', 'D'][i.min(3)],
-                                            option.as_str().unwrap_or(""),
-                                            if self.choice.is_some() && i == correct {
-                                                "  ✓"
-                                            } else {
-                                                ""
+                    div().v_flex().gap_2().children(
+                        self.question["options"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .enumerate()
+                            .map(|(i, option)| {
+                                Button::new(("option", i))
+                                    .debug_selector(move || format!("quiz-option-{i}"))
+                                    .h(px(40.))
+                                    .justify_start()
+                                    .px(px(14.))
+                                    .border_1()
+                                    .border_color(self.edge())
+                                    .label(format!(
+                                        "{}  {}{}",
+                                        ['A', 'B', 'C', 'D'][i.min(3)],
+                                        option.as_str().unwrap_or(""),
+                                        if self.choice.is_some() && i == correct {
+                                            "  ✓"
+                                        } else {
+                                            ""
+                                        }
+                                    ))
+                                    .disabled(self.choice.is_some())
+                                    .when(self.choice == Some(i), |b| b.primary())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if this.choice.is_some() {
+                                            return;
+                                        }
+                                        this.choice = Some(i);
+                                        if i != correct {
+                                            if let Some(entry) =
+                                                this.quiz_queue.get(this.quiz_index)
+                                            {
+                                                this.wrong.push(entry.clone());
                                             }
-                                        ))
-                                        .disabled(self.choice.is_some())
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            if this.choice.is_some() {
-                                                return;
-                                            }
-                                            this.choice = Some(i);
-                                            if i != correct {
-                                                if let Some(entry) =
-                                                    this.quiz_queue.get(this.quiz_index)
-                                                {
-                                                    this.wrong.push(entry.clone());
-                                                }
-                                            }
-                                            cx.notify();
-                                        }))
-                                }),
-                        ),
+                                        }
+                                        cx.notify();
+                                    }))
+                                    .into_any_element()
+                            }),
+                    ),
                 );
                 if let Some(choice) = self.choice {
                     card = card
@@ -2304,38 +2305,42 @@ impl Desktop {
                     .find(|(_, c)| *c == self.prefs.theme)
                     .map(|(n, _)| *n)
                     .unwrap_or("青色");
-                let swatches = ButtonGroup::new("theme-colors").children(
-                    themes.into_iter().enumerate().map(|(i, (label, color))| {
-                        self.choice_button(("theme", i), color == self.prefs.theme)
+                let swatches = div()
+                    .h_flex()
+                    .gap_1()
+                    .children(themes.into_iter().enumerate().map(|(i, (label, color))| {
+                        div()
+                            .id(("theme", i))
                             .debug_selector(move || format!("theme-{i}"))
                             .flex_1()
                             .min_w_0()
-                            .px_0()
-                            .h(px(58.))
-                            .tooltip(self.text(label))
+                            .v_flex()
+                            .items_center()
+                            .gap_2()
+                            .py_2()
+                            .rounded(px(9.))
+                            .cursor_pointer()
+                            .when(color == self.prefs.theme, |d| {
+                                d.bg(self.soft_accent())
+                                    .border_1()
+                                    .border_color(self.edge())
+                            })
                             .child(
                                 div()
-                                    .v_flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .child(
-                                        div()
-                                            .size(px(18.))
-                                            .rounded(px(5.))
-                                            .bg(rgb(color))
-                                            .border_1()
-                                            .border_color(self.surface(0.8)),
-                                    )
-                                    .child(div().text_size(px(11.)).child(self.text(label))),
+                                    .size(px(18.))
+                                    .rounded(px(5.))
+                                    .bg(rgb(color))
+                                    .border_1()
+                                    .border_color(self.surface(0.7)),
                             )
+                            .child(div().text_size(px(11.)).child(self.text(label)))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.prefs.theme = color;
                                 this.prefs.dark = color == 0x112831;
                                 configure_theme(&this.prefs, Some(window), cx);
                                 this.persist(cx);
                             }))
-                    }),
-                );
+                    }));
                 page = page.child(
                     self.card("")
                         .p(px(20.))

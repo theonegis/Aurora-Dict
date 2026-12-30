@@ -609,12 +609,9 @@ fn filled_settings_and_quiz_states_render_in_both_languages(cx: &mut TestAppCont
                 this.choice=choice;cx.notify();
             }));
             cx.run_until_parked();
-            assert_joined(
-                cx,
-                &["quiz-option-0", "quiz-option-1", "quiz-option-2", "quiz-option-3"],
-                Axis::Vertical,
-            );
             let first = cx.debug_bounds("quiz-option-0").unwrap();
+            let second = cx.debug_bounds("quiz-option-1").unwrap();
+            assert!(first.bottom() < second.top());
             cx.simulate_click(first.center(), Modifiers::none());
             cx.run_until_parked();
             cx.update(|_, cx| assert_eq!(view.read(cx).choice, choice.or(Some(0))));
@@ -1925,7 +1922,9 @@ fn settings_groups_keep_selection_limits_and_save_choices(cx: &mut TestAppContex
         cx.run_until_parked();
     };
     let saved = || Preferences::load(&dir.path().join("prefs.json"));
-    assert_joined(cx, &["theme-6", "theme-7", "theme-8"], Axis::Horizontal);
+    let violet = cx.debug_bounds("theme-7").unwrap();
+    let black = cx.debug_bounds("theme-8").unwrap();
+    assert!(violet.right() < black.left());
     click(cx, "theme-8");
     assert!(saved().dark);
     assert_joined(cx, &["close-to-tray", "close-to-quit"], Axis::Horizontal);
