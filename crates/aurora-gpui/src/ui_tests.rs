@@ -609,6 +609,15 @@ fn filled_settings_and_quiz_states_render_in_both_languages(cx: &mut TestAppCont
                 this.choice=choice;cx.notify();
             }));
             cx.run_until_parked();
+            assert_joined(
+                cx,
+                &["quiz-option-0", "quiz-option-1", "quiz-option-2", "quiz-option-3"],
+                Axis::Vertical,
+            );
+            let first = cx.debug_bounds("quiz-option-0").unwrap();
+            cx.simulate_click(first.center(), Modifiers::none());
+            cx.run_until_parked();
+            cx.update(|_, cx| assert_eq!(view.read(cx).choice, choice.or(Some(0))));
         }
     }
 }
@@ -1881,6 +1890,83 @@ fn title_bar_layout_and_linux_gtk_controls_fit_all_scales_and_themes(cx: &mut Te
     }
 }
 
+fn assert_joined(cx: &mut VisualTestContext, ids: &[&'static str], axis: Axis) {
+    for pair in ids.windows(2) {
+        let a = cx.debug_bounds(pair[0]).unwrap();
+        let b = cx.debug_bounds(pair[1]).unwrap();
+        assert!(a.size.width > px(0.) && a.size.height > px(0.));
+        match axis {
+            Axis::Horizontal => {
+                assert_eq!(a.top_right(), b.origin, "{pair:?}");
+                assert_eq!(a.bottom(), b.bottom(), "{pair:?}");
+            }
+            Axis::Vertical => {
+                assert_eq!(a.bottom_left(), b.origin, "{pair:?}");
+                assert_eq!(a.right(), b.right(), "{pair:?}");
+            }
+        }
+    }
+}
+
+#[gpui::test]
+fn settings_groups_keep_selection_limits_and_save_choices(cx: &mut TestAppContext) {
+    let (dir, view, cx) = setup(cx);
+    cx.simulate_resize(size(px(600.), px(3000.)));
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.prefs.language = "en".into();
+            this.navigate(3, window, cx);
+        })
+    });
+    cx.run_until_parked();
+    let click = |cx: &mut VisualTestContext, id: &'static str| {
+        let button = cx.debug_bounds(id).unwrap();
+        cx.simulate_click(button.center(), Modifiers::none());
+        cx.run_until_parked();
+    };
+    let saved = || Preferences::load(&dir.path().join("prefs.json"));
+    assert_joined(cx, &["theme-6", "theme-7", "theme-8"], Axis::Horizontal);
+    click(cx, "theme-8");
+    assert!(saved().dark);
+    assert_joined(cx, &["close-to-tray", "close-to-quit"], Axis::Horizontal);
+    click(cx, "settings-tab-1");
+    assert_joined(
+        cx,
+        &[
+            "enabled-0",
+            "enabled-1",
+            "enabled-2",
+            "enabled-3",
+            "enabled-4",
+        ],
+        Axis::Vertical,
+    );
+    click(cx, "enabled-4");
+    assert_eq!(saved().enabled_sources, vec![0, 1, 2, 3]);
+    for id in ["enabled-0", "enabled-1", "enabled-2", "enabled-3"] {
+        click(cx, id);
+    }
+    assert_eq!(saved().enabled_sources, vec![3]);
+    click(cx, "enabled-4");
+    assert_eq!(saved().enabled_sources, vec![3, 4]);
+    assert_joined(cx, &["mirror", "official"], Axis::Horizontal);
+    click(cx, "official");
+    assert_eq!(saved().download_source, "official");
+    assert_joined(cx, &["model-0", "model-1", "model-2"], Axis::Vertical);
+    assert_joined(
+        cx,
+        &[
+            "cache-limit-50",
+            "cache-limit-100",
+            "cache-limit-200",
+            "cache-limit-500",
+        ],
+        Axis::Horizontal,
+    );
+    click(cx, "cache-limit-500");
+    assert_eq!(saved().cache_limit, 500);
+}
+
 #[gpui::test]
 fn close_options_default_to_tray_and_persist(cx: &mut TestAppContext) {
     let (dir, view, cx) = setup(cx);
@@ -1895,6 +1981,7 @@ fn close_options_default_to_tray_and_persist(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     for (id, enabled) in [("close-to-quit", false), ("close-to-tray", true)] {
+        assert_joined(cx, &["close-to-tray", "close-to-quit"], Axis::Horizontal);
         let button = cx.debug_bounds(id).unwrap();
         cx.simulate_click(button.center(), Modifiers::none());
         cx.run_until_parked();

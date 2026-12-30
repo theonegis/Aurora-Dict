@@ -1,6 +1,7 @@
 use super::*;
 use crate::scroll_overlay::scroll_overlay;
 use aurora_gpui::preferences::SOURCE_NAMES;
+use gpui_component::button::ButtonGroup;
 use gpui_component::menu::{ContextMenuExt, DropdownMenu, PopupMenuItem};
 use gpui_component::{Disableable, Icon, Selectable, Sizable};
 
@@ -39,6 +40,20 @@ impl Desktop {
     }
     fn soft_accent(&self) -> Hsla {
         Hsla::from(rgb(self.prefs.accent())).alpha(if self.prefs.dark { 0.14 } else { 0.11 })
+    }
+    fn choice_button(&self, id: impl Into<ElementId>, selected: bool) -> Button {
+        Button::new(id)
+            .shadow_none()
+            .border_color(self.line())
+            .selected(selected)
+            .when(selected, |b| {
+                // Keep a locked-in answer legible even when the group is disabled.
+                let accent = rgb(self.prefs.accent());
+                let luma = 0.299 * accent.r + 0.587 * accent.g + 0.114 * accent.b;
+                b.primary()
+                    .bg(accent)
+                    .text_color(rgb(if luma > 0.5 { 0x102830 } else { 0xffffff }))
+            })
     }
     fn caption_background(&self) -> Background {
         if self.prefs.dark {
@@ -923,24 +938,22 @@ impl Desktop {
                     } else if result["senses"].is_array() {
                         if let Some(sections) = result["sections"].as_array() {
                             if sections.len() > 1 {
-                                card = card.child(div().h_flex().gap_2().pt_2().children(
-                                    sections.iter().enumerate().map(|(i, s)| {
-                                        Button::new(("section", i))
-                                            .label(self.text(if s["id"] == "collins" {
-                                                "柯林斯"
-                                            } else {
-                                                "简明"
-                                            }))
-                                            .when(self.section == i, |b| {
-                                                b.bg(self.surface(0.95))
-                                                    .text_color(rgb(self.prefs.accent()))
-                                            })
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.section = i;
-                                                cx.notify();
-                                            }))
-                                    }),
-                                ));
+                                card = card.child(
+                                    ButtonGroup::new("definition-sections").pt_2().children(
+                                        sections.iter().enumerate().map(|(i, s)| {
+                                            self.choice_button(("section", i), self.section == i)
+                                                .label(self.text(if s["id"] == "collins" {
+                                                    "柯林斯"
+                                                } else {
+                                                    "简明"
+                                                }))
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.section = i;
+                                                    cx.notify();
+                                                }))
+                                        }),
+                                    ),
+                                );
                             }
                         }
                         let selected = result["sections"]
@@ -2062,48 +2075,47 @@ impl Desktop {
                     .child(string(&self.question, "translation"));
                 let correct = self.question["correctIndex"].as_u64().unwrap_or(0) as usize;
                 card = card.child(
-                    div().v_flex().gap_2().children(
-                        self.question["options"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .enumerate()
-                            .map(|(i, option)| {
-                                Button::new(("option", i))
-                                    .h(px(40.))
-                                    .justify_start()
-                                    .px(px(14.))
-                                    .border_1()
-                                    .border_color(self.edge())
-                                    .label(format!(
-                                        "{}  {}{}",
-                                        ['A', 'B', 'C', 'D'][i.min(3)],
-                                        option.as_str().unwrap_or(""),
-                                        if self.choice.is_some() && i == correct {
-                                            "  ✓"
-                                        } else {
-                                            ""
-                                        }
-                                    ))
-                                    .disabled(self.choice.is_some())
-                                    .when(self.choice == Some(i), |b| b.primary())
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if this.choice.is_some() {
-                                            return;
-                                        }
-                                        this.choice = Some(i);
-                                        if i != correct {
-                                            if let Some(entry) =
-                                                this.quiz_queue.get(this.quiz_index)
-                                            {
-                                                this.wrong.push(entry.clone());
+                    ButtonGroup::new("quiz-options")
+                        .layout(Axis::Vertical)
+                        .children(
+                            self.question["options"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .enumerate()
+                                .map(|(i, option)| {
+                                    self.choice_button(("option", i), self.choice == Some(i))
+                                        .debug_selector(move || format!("quiz-option-{i}"))
+                                        .h(px(40.))
+                                        .justify_start()
+                                        .px(px(14.))
+                                        .label(format!(
+                                            "{}  {}{}",
+                                            ['A', 'B', 'C', 'D'][i.min(3)],
+                                            option.as_str().unwrap_or(""),
+                                            if self.choice.is_some() && i == correct {
+                                                "  ✓"
+                                            } else {
+                                                ""
                                             }
-                                        }
-                                        cx.notify();
-                                    }))
-                                    .into_any_element()
-                            }),
-                    ),
+                                        ))
+                                        .disabled(self.choice.is_some())
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if this.choice.is_some() {
+                                                return;
+                                            }
+                                            this.choice = Some(i);
+                                            if i != correct {
+                                                if let Some(entry) =
+                                                    this.quiz_queue.get(this.quiz_index)
+                                                {
+                                                    this.wrong.push(entry.clone());
+                                                }
+                                            }
+                                            cx.notify();
+                                        }))
+                                }),
+                        ),
                 );
                 if let Some(choice) = self.choice {
                     card = card
@@ -2169,20 +2181,19 @@ impl Desktop {
         self.card("查询缓存")
             .child(self.note(self.format_text("{0} 个单词", &[&self.cache.len().to_string()])))
             .child(
-                div()
-                    .h_flex()
-                    .gap_2()
-                    .children([50, 100, 200, 500].into_iter().map(|n| {
-                        Button::new(("cache-limit", n))
+                ButtonGroup::new("cache-limits").children([50, 100, 200, 500].into_iter().map(
+                    |n| {
+                        self.choice_button(("cache-limit", n), n == self.prefs.cache_limit)
+                            .debug_selector(move || format!("cache-limit-{n}"))
                             .label(n.to_string())
-                            .when(n == self.prefs.cache_limit, |b| b.primary())
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.prefs.cache_limit = n;
                                 this.cache.trim(n);
                                 let _ = this.cache_tx.send(this.cache.snapshot());
                                 this.persist(cx);
                             }))
-                    })),
+                    },
+                )),
             )
             .child(
                 Button::new("clear-cache")
@@ -2214,6 +2225,7 @@ impl Desktop {
                     .enumerate()
                     .map(|(i, (label, icon))| {
                         Button::new(("settings-tab", i))
+                            .debug_selector(move || format!("settings-tab-{i}"))
                             .icon(Icon::default().path(icon).size(px(13.)))
                             .text_size(px(12. * self.prefs.scale))
                             .font_weight(FontWeight::SEMIBOLD)
@@ -2292,41 +2304,38 @@ impl Desktop {
                     .find(|(_, c)| *c == self.prefs.theme)
                     .map(|(n, _)| *n)
                     .unwrap_or("青色");
-                let swatches = div()
-                    .h_flex()
-                    .gap_1()
-                    .children(themes.into_iter().enumerate().map(|(i, (label, color))| {
-                        div()
-                            .id(("theme", i))
+                let swatches = ButtonGroup::new("theme-colors").children(
+                    themes.into_iter().enumerate().map(|(i, (label, color))| {
+                        self.choice_button(("theme", i), color == self.prefs.theme)
+                            .debug_selector(move || format!("theme-{i}"))
                             .flex_1()
                             .min_w_0()
-                            .v_flex()
-                            .items_center()
-                            .gap_2()
-                            .py_2()
-                            .rounded(px(9.))
-                            .cursor_pointer()
-                            .when(color == self.prefs.theme, |d| {
-                                d.bg(self.soft_accent())
-                                    .border_1()
-                                    .border_color(self.edge())
-                            })
+                            .px_0()
+                            .h(px(58.))
+                            .tooltip(self.text(label))
                             .child(
                                 div()
-                                    .size(px(18.))
-                                    .rounded(px(5.))
-                                    .bg(rgb(color))
-                                    .border_1()
-                                    .border_color(self.surface(0.7)),
+                                    .v_flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .size(px(18.))
+                                            .rounded(px(5.))
+                                            .bg(rgb(color))
+                                            .border_1()
+                                            .border_color(self.surface(0.8)),
+                                    )
+                                    .child(div().text_size(px(11.)).child(self.text(label))),
                             )
-                            .child(div().text_size(px(11.)).child(self.text(label)))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.prefs.theme = color;
                                 this.prefs.dark = color == 0x112831;
                                 configure_theme(&this.prefs, Some(window), cx);
                                 this.persist(cx);
                             }))
-                    }));
+                    }),
+                );
                 page = page.child(
                     self.card("")
                         .p(px(20.))
@@ -2345,23 +2354,28 @@ impl Desktop {
                         )
                         .child(
                             self.appearance_section("点击关闭按钮时", String::new(), false)
-                                .child(div().h_flex().flex_wrap().gap_2().children(
-                                    [
-                                        ("close-to-tray", "最小化到系统托盘", true),
-                                        ("close-to-quit", "退出应用", false),
-                                    ]
-                                    .map(|(id, label, to_tray)| {
-                                        div().debug_selector(move || id.into()).child(
-                                            Button::new(id)
+                                .child(
+                                    ButtonGroup::new("close-behavior").children(
+                                        [
+                                            ("close-to-tray", "最小化到系统托盘", true),
+                                            ("close-to-quit", "退出应用", false),
+                                        ]
+                                        .map(
+                                            |(id, label, to_tray)| {
+                                                self.choice_button(
+                                                    id,
+                                                    self.prefs.close_to_tray == to_tray,
+                                                )
+                                                .debug_selector(move || id.into())
                                                 .label(self.text(label))
-                                                .when(self.prefs.close_to_tray == to_tray, |b| b.primary())
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     this.prefs.close_to_tray = to_tray;
                                                     this.persist(cx);
-                                                })),
-                                        )
-                                    }),
-                                ))
+                                                }))
+                                            },
+                                        ),
+                                    ),
+                                )
                                 .when(self.prefs.close_to_tray, |section| {
                                     section.child(self.note(self.text(
                                         "可从托盘菜单退出。系统托盘不可用时，窗口会最小化。",
@@ -2387,86 +2401,95 @@ impl Desktop {
                 );
             }
             1 => {
-                let mut sources = self.card("查询来源（启用 1–4 个）");
-                for i in self.prefs.source_order.clone() {
+                let row_height = px(38.);
+                let mut choices = Vec::new();
+                let mut grips = div().v_flex();
+                for &i in &self.prefs.source_order {
                     let enabled = self.prefs.enabled_sources.contains(&i);
-                    sources = sources.child(
+                    let on_drop = || {
+                        cx.listener(move |this, drag: &SourceDrag, _, cx| {
+                            this.drop_source(drag.source, i, cx)
+                        })
+                    };
+                    choices.push(
+                        self.choice_button(("enabled", i), enabled)
+                            .debug_selector(move || format!("enabled-{i}"))
+                            .h(row_height)
+                            .justify_start()
+                            .on_drop(on_drop())
+                            .label(format!(
+                                "{} {}",
+                                if enabled { "✓" } else { "○" },
+                                self.text(SOURCE_NAMES[i])
+                            ))
+                            .disabled(
+                                (enabled && self.prefs.enabled_sources.len() == 1)
+                                    || (!enabled && self.prefs.enabled_sources.len() == 4),
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if this.prefs.enabled_sources.contains(&i) {
+                                    this.prefs.enabled_sources.retain(|s| *s != i);
+                                } else {
+                                    this.prefs.enabled_sources.push(i);
+                                }
+                                if !this.prefs.enabled_sources.contains(&this.nav.source) {
+                                    this.nav.source = this.prefs.enabled_sources[0];
+                                    this.nav.result = Value::Null;
+                                }
+                                this.persist(cx);
+                            })),
+                    );
+                    grips = grips.child(
                         div()
+                            .id(("source-grip", i))
+                            .on_drop(on_drop())
+                            .track_focus(&self.source_focus[i])
                             .h_flex()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                Button::new(("enabled", i))
-                                    .label(format!(
-                                        "{} {}",
-                                        if enabled { "✓" } else { "○" },
-                                        self.text(SOURCE_NAMES[i])
-                                    ))
-                                    .disabled(
-                                        (enabled && self.prefs.enabled_sources.len() == 1)
-                                            || (!enabled && self.prefs.enabled_sources.len() == 4),
-                                    )
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if this.prefs.enabled_sources.contains(&i) {
-                                            this.prefs.enabled_sources.retain(|s| *s != i);
-                                        } else {
-                                            this.prefs.enabled_sources.push(i);
-                                        }
-                                        if !this.prefs.enabled_sources.contains(&this.nav.source) {
-                                            this.nav.source = this.prefs.enabled_sources[0];
-                                            this.nav.result = Value::Null;
-                                        }
-                                        this.persist(cx);
-                                    })),
+                            .h(row_height)
+                            .px_2()
+                            .cursor(CursorStyle::OpenHand)
+                            .child("⋮⋮")
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, window, _| {
+                                    this.source_focus[i].focus(window)
+                                }),
                             )
-                            .child(
-                                div()
-                                    .id(("source-grip", i))
-                                    .track_focus(&self.source_focus[i])
-                                    .p_2()
-                                    .cursor(CursorStyle::OpenHand)
-                                    .child("⋮⋮")
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(move |this, _, window, _| {
-                                            this.source_focus[i].focus(window)
-                                        }),
-                                    )
-                                    .on_drag(
-                                        SourceDrag {
-                                            source: i,
-                                            title: self.text(SOURCE_NAMES[i]),
-                                        },
-                                        |drag, _, _, cx| cx.new(|_| drag.clone()),
-                                    )
-                                    .on_key_down(cx.listener(
-                                        move |this, event: &KeyDownEvent, _, cx| {
-                                            let direction = match event.keystroke.key.as_str() {
-                                                "up" | "left" => -1_i32,
-                                                "down" | "right" => 1,
-                                                _ => return,
-                                            };
-                                            if let Some(index) =
-                                                this.prefs.source_order.iter().position(|s| *s == i)
-                                            {
-                                                let target =
-                                                    (index as i32 + direction).clamp(0, 4) as usize;
-                                                this.move_source(
-                                                    i,
-                                                    this.prefs.source_order[target],
-                                                    cx,
-                                                );
-                                                cx.stop_propagation();
-                                            }
-                                        },
-                                    )),
+                            .on_drag(
+                                SourceDrag {
+                                    source: i,
+                                    title: self.text(SOURCE_NAMES[i]),
+                                },
+                                |drag, _, _, cx| cx.new(|_| drag.clone()),
                             )
-                            .id(("source-row", i))
-                            .on_drop(cx.listener(move |this, drag: &SourceDrag, _, cx| {
-                                this.drop_source(drag.source, i, cx)
+                            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+                                let direction = match event.keystroke.key.as_str() {
+                                    "up" | "left" => -1_i32,
+                                    "down" | "right" => 1,
+                                    _ => return,
+                                };
+                                if let Some(index) =
+                                    this.prefs.source_order.iter().position(|s| *s == i)
+                                {
+                                    let target = (index as i32 + direction).clamp(0, 4) as usize;
+                                    this.move_source(i, this.prefs.source_order[target], cx);
+                                    cx.stop_propagation();
+                                }
                             })),
                     );
                 }
+                let sources = self.card("查询来源（启用 1–4 个）").child(
+                    div()
+                        .h_flex()
+                        .gap_2()
+                        .child(
+                            ButtonGroup::new("enabled-sources")
+                                .layout(Axis::Vertical)
+                                .multiple(true)
+                                .children(choices),
+                        )
+                        .child(grips),
+                );
                 page = page
                     .child(
                         sources.child(Input::new(&self.api_key)).child(
@@ -2617,29 +2640,17 @@ impl Desktop {
             .w_full()
             .min_w_0()
             .child(self.note(string(&self.llm, "message")))
-            .child(
-                div()
-                    .h_flex()
-                    .gap_2()
-                    .child(
-                        Button::new("mirror")
-                            .label(self.text("镜像下载"))
-                            .when(self.prefs.download_source == "mirror", |b| b.primary())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.prefs.download_source = "mirror".into();
-                                this.persist(cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("official")
-                            .label(self.text("官方下载"))
-                            .when(self.prefs.download_source == "official", |b| b.primary())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.prefs.download_source = "official".into();
-                                this.persist(cx);
-                            })),
-                    ),
-            );
+            .child(ButtonGroup::new("download-source").children(
+                [("mirror", "镜像下载"), ("official", "官方下载")].map(|(id, label)| {
+                    self.choice_button(id, self.prefs.download_source == id)
+                        .debug_selector(move || id.into())
+                        .label(self.text(label))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.prefs.download_source = id.into();
+                            this.persist(cx);
+                        }))
+                }),
+            ));
         if self.download_error.is_some() {
             let summary =
                 self.format_text("{0} 下载失败，请重试或查看详情。", &[&self.download_model]);
@@ -2665,6 +2676,9 @@ impl Desktop {
                     ),
             );
         }
+        let row_height = px(60.);
+        let mut choices = Vec::new();
+        let mut details = div().v_flex().flex_1().min_w_0();
         for (i, model) in MODELS.iter().enumerate() {
             let state = self.llm["models"]
                 .as_array()
@@ -2705,54 +2719,34 @@ impl Desktop {
                     .child(Button::new(("remove-model", i)).outline().h(px(32.)).label(self.text("删除"))
                         .on_click(cx.listener(move |this, _, _, cx| this.send("remove-model", "delete_llm_model", json!({"modelId":MODELS[i]}), Duration::ZERO, cx))))
                 );
-            card = card.child(
-                div()
-                    .id(("model-row", i))
-                    .debug_selector(move || format!("model-row-{i}"))
-                    .w_full()
-                    .min_w_0()
-                    .h_flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .py_3()
-                    .border_t_1()
-                    .border_color(self.line())
-                    .child(
-                        div()
-                            .h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_3()
-                            .child(
-                                Button::new(("model", i))
-                                    .ghost()
-                                    .h(px(32.))
-                                    .px_0()
-                                    .disabled(!installed)
-                                    .label(format!(
-                                        "{}{}",
-                                        if i == self.prefs.model { "✓ " } else { "" },
-                                        model
-                                    ))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.prefs.model = i;
-                                        this.persist(cx);
-                                    })),
-                            )
-                            .child(self.note(status)),
-                    )
-                    .child(actions),
+            choices.push(
+                self.choice_button(("model", i), i == self.prefs.model && installed)
+                    .debug_selector(move || format!("model-{i}"))
+                    .h(row_height)
+                    .px_2()
+                    .disabled(!installed)
+                    .label(format!(
+                        "{}{}",
+                        if i == self.prefs.model { "✓ " } else { "" },
+                        model
+                    ))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.prefs.model = i;
+                        this.persist(cx);
+                    })),
             );
+            let mut info = div().v_flex().flex_1().min_w_0().child(self.note(status));
             if !installed && downloaded > 0 {
                 let total = progress["totalBytes"]
                     .as_u64()
                     .or_else(|| state["totalBytes"].as_u64());
                 if let Some(total) = total.filter(|n| *n > 0) {
                     let percent = (downloaded as f32 / total as f32 * 100.).min(100.);
-                    card = card
+                    info = div()
+                        .v_flex()
+                        .gap_1()
+                        .flex_1()
+                        .min_w_0()
                         .child(
                             gpui_component::progress::Progress::new()
                                 .value(percent)
@@ -2766,8 +2760,31 @@ impl Desktop {
                         )));
                 }
             }
+            details = details.child(
+                div()
+                    .id(("model-row", i))
+                    .debug_selector(move || format!("model-row-{i}"))
+                    .w_full()
+                    .min_w_0()
+                    .h_flex()
+                    .h(row_height)
+                    .gap_2()
+                    .child(info)
+                    .child(actions),
+            );
         }
-        card.into_any_element()
+        card.child(
+            div()
+                .h_flex()
+                .gap_3()
+                .child(
+                    ButtonGroup::new("models")
+                        .layout(Axis::Vertical)
+                        .children(choices),
+                )
+                .child(details),
+        )
+        .into_any_element()
     }
     fn sync_settings(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let enabled = self.sync["enabled"].as_bool().unwrap_or(false);
