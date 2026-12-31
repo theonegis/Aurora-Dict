@@ -15,8 +15,8 @@ pub const GTK_CONTROL_SIZE: f32 = 28.;
 pub const GTK_CONTROL_ICON_SIZE: f32 = 14.;
 pub const GTK_CONTROL_GAP: f32 = 6.;
 pub const GTK_CONTROL_RIGHT_PADDING: f32 = 8.;
-pub const WINDOWS_CONTROL_WIDTH: f32 = 46.;
-pub const WINDOWS_CONTROL_ICON_SIZE: f32 = 12.;
+pub const WINDOWS_CONTROL_WIDTH: f32 = TITLE_BAR_HEIGHT;
+pub const WINDOWS_CONTROL_ICON_SIZE: f32 = (12. * TITLE_BAR_HEIGHT / 40.).round();
 
 /// Avoid a separate DWM transition of the native frame while GPUI restores
 /// its rendering surface. This setting applies only to this window.
@@ -246,8 +246,16 @@ pub(crate) fn title_bar(
         .bg(background)
         .rounded_tl(top_radii.0)
         .rounded_tr(top_radii.1)
-        .border_b_1()
-        .border_color(border_color);
+        .relative();
+    // Paint last to keep full-height Windows hover fills above the bottom rule.
+    let divider = div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .h(px(1.))
+        .bg(background)
+        .child(div().size_full().bg(border_color));
 
     if !platform.renders_in_app_controls() {
         let left_inset = if fullscreen { 12. } else { 78. };
@@ -269,7 +277,7 @@ pub(crate) fn title_bar(
                     begins_drag(window);
                 }
             });
-        return bar.pl(px(left_inset)).child(drag_area.into_any_element());
+        return bar.pl(px(left_inset)).child(drag_area.into_any_element()).child(divider);
     }
 
     let drag_slot = if platform == ChromePlatform::Windows {
@@ -331,7 +339,7 @@ pub(crate) fn title_bar(
                 }),
         );
 
-    bar.child(drag_slot).child(buttons)
+    bar.child(drag_slot).child(buttons).child(divider)
 }
 
 fn caption_button(
@@ -656,8 +664,8 @@ mod tests {
 
         assert!(!ChromePlatform::Windows.controls_on_left());
         assert!(ChromePlatform::Windows.renders_in_app_controls());
-        assert_eq!(ChromePlatform::Windows.button_width(), 46.);
-        assert_eq!(ChromePlatform::Windows.icon_size(), 12.);
+        assert_eq!(ChromePlatform::Windows.button_width(), TITLE_BAR_HEIGHT);
+        assert_eq!(ChromePlatform::Windows.icon_size(), 11.);
 
         assert!(!ChromePlatform::Linux.controls_on_left());
         assert!(ChromePlatform::Linux.renders_in_app_controls());

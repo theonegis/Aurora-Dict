@@ -1855,10 +1855,8 @@ fn title_bar_layout_and_linux_gtk_controls_fit_all_scales_and_themes(cx: &mut Te
                             for btn in [min, zoom, close] {
                                 assert_eq!(btn.size.width, px(window_chrome::GTK_CONTROL_SIZE));
                                 assert_eq!(btn.size.height, px(window_chrome::GTK_CONTROL_SIZE));
-                                assert!(
-                                    (btn.center().y - bar.center().y).abs() <= px(1.),
-                                    "Control vertically off-center: bar={bar:?} btn={btn:?}"
-                                );
+                                assert_eq!(btn.top() - bar.top(), px(4.));
+                                assert_eq!(bar.bottom() - btn.bottom(), px(4.));
                             }
                             assert_eq!(zoom.left() - min.right(), px(window_chrome::GTK_CONTROL_GAP));
                             assert_eq!(close.left() - zoom.right(), px(window_chrome::GTK_CONTROL_GAP));
@@ -1874,9 +1872,12 @@ fn title_bar_layout_and_linux_gtk_controls_fit_all_scales_and_themes(cx: &mut Te
                             let close = cx.debug_bounds("caption-close").unwrap();
                             assert!(controls.left() >= drag.right() - px(0.5));
                             assert_eq!(controls.right(), bar.right());
-                            assert!(min.right() <= zoom.left() && zoom.right() <= close.left());
+                            assert_eq!(min.right(), zoom.left());
+                            assert_eq!(zoom.right(), close.left());
                             for btn in [min, zoom, close] {
-                                assert_eq!(btn.size.width, px(window_chrome::WINDOWS_CONTROL_WIDTH));
+                                assert_eq!(btn.size.width, btn.size.height);
+                                assert_eq!(btn.top(), bar.top());
+                                assert_eq!(btn.bottom(), bar.bottom());
                             }
                             assert_eq!(close.right(), bar.right());
                         }
